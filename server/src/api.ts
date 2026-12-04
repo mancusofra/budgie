@@ -233,6 +233,7 @@ async function pull(ctx: Ctx, vault: Vault, url: URL) {
   return json({
     changes: results,
     lastSeq: vault.last_seq,
+    snapshotSeq: vault.snapshot_seq,
     more: last < vault.last_seq && results.length === limit,
   });
 }

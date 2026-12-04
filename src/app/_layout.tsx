@@ -16,6 +16,7 @@ import { WebStyles } from '@/features/web/web-styles';
 import { useWideWeb, WebDialog, WebPage, WebTransition } from '@/features/web/web-frames';
 import { AppLock } from '@/features/settings/app-lock';
 import { SettingsSync } from '@/features/settings/settings-sync';
+import { SyncManager } from '@/features/sync/sync-manager';
 import '@/i18n';
 
 /** Screens shown as sheets or modals: windows in the middle of the page on a wide web screen. */
@@ -182,6 +183,7 @@ export default function RootLayout() {
           {Platform.OS === 'web' && <WebStyles />}
           <SettingsSync />
           <RecurringSync />
+          <SyncManager />
           <OnboardingGate />
           <AppLock />
         </DatabaseProvider>
