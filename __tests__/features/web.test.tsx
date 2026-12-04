@@ -219,7 +219,10 @@ describe('install and updates', () => {
     expect(text()).toBe('can:false installed:false');
   });
 
-  it('shows the update banner when a new service worker is waiting', async () => {
+  /** A waiting update, with the page open for `openFor` ms. */
+  function waitingUpdate(openFor: number) {
+    jest.useRealTimers();
+    jest.spyOn(performance, 'now').mockReturnValue(openFor);
     const waiting = { postMessage: jest.fn() };
     const registration = {
       waiting,
@@ -238,10 +241,28 @@ describe('install and updates', () => {
       configurable: true,
     });
     fakeDocument(false);
+    return { waiting, sw };
+  }
 
+  it('applies an update found while the app is starting', async () => {
+    const { waiting, sw } = waitingUpdate(5_000);
     await render(<pwa.UpdateBanner />);
     await act(async () => {});
-    fireEvent.press(await screen.findByText(/Aggiorna|Update/));
+    expect(waiting.postMessage).toHaveBeenCalledWith('SKIP_WAITING');
+    expect(sw.addEventListener).toHaveBeenCalledWith('controllerchange', expect.any(Function), {
+      once: true,
+    });
+    expect(screen.queryByText(/Aggiorna|Update/)).toBeNull();
+  });
+
+  it('later on, asks with a banner instead', async () => {
+    const { waiting } = waitingUpdate(10 * 60_000);
+    await render(<pwa.UpdateBanner />);
+    await act(async () => {});
+    expect(waiting.postMessage).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.press(screen.getByText(/Aggiorna|Update/));
+    });
     expect(waiting.postMessage).toHaveBeenCalledWith('SKIP_WAITING');
     await act(async () => {
       fireEvent.press(screen.getByLabelText(/Più tardi|Later/));

@@ -60,6 +60,19 @@ export function useInstall() {
 
 // --- Updates ---------------------------------------------------------------
 
+/** An update found this soon after the page loaded is applied without asking. */
+const AUTO_UPDATE_MS = 20_000;
+/** How often an open app looks for a new version. */
+const CHECK_EVERY_MS = 30 * 60_000;
+
+/** Activates a waiting service worker; the page reloads once it takes over. */
+function activate(worker: ServiceWorker) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), {
+    once: true,
+  });
+  worker.postMessage('SKIP_WAITING');
+}
+
 /**
  * A new version has been downloaded by the service worker and is waiting:
  * `apply` activates it and reloads the page.
@@ -71,36 +84,38 @@ export function useServiceWorkerUpdate() {
     if (!isWeb || !('serviceWorker' in navigator)) return;
     let registration: ServiceWorkerRegistration | undefined;
     const check = () => {
+      const worker = registration?.waiting;
       // Waiting with a page already controlled = an update (not the first install)
-      if (registration?.waiting && navigator.serviceWorker.controller) {
-        setWaiting(registration.waiting);
-      }
+      if (!worker || !navigator.serviceWorker.controller) return;
+      // Found while the app is still starting: nothing to lose, switch right away
+      if (performance.now() < AUTO_UPDATE_MS) activate(worker);
+      else setWaiting(worker);
     };
-    const onFound = () => {
-      const worker = registration?.installing;
+    const watch = (worker: ServiceWorker | null | undefined) =>
       worker?.addEventListener('statechange', () => worker.state === 'installed' && check());
-    };
-    // Look for new versions when the app comes back to the foreground
-    const onVisible = () => document.visibilityState === 'visible' && registration?.update();
+    const onFound = () => watch(registration?.installing);
+    // Look for new versions when the app comes back to the foreground, and
+    // now and then while it stays open (an installed app may never reload)
+    const lookForUpdates = () => document.visibilityState === 'visible' && registration?.update();
+    const poll = setInterval(lookForUpdates, CHECK_EVERY_MS);
 
     navigator.serviceWorker.getRegistration().then((reg) => {
       registration = reg;
       if (!reg) return;
       check();
+      // Already downloading (found before this ran): wait for it too
+      watch(reg.installing);
       reg.addEventListener('updatefound', onFound);
     });
-    document.addEventListener('visibilitychange', onVisible);
+    document.addEventListener('visibilitychange', lookForUpdates);
     return () => {
+      clearInterval(poll);
       registration?.removeEventListener('updatefound', onFound);
-      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', lookForUpdates);
     };
   }, []);
 
-  const apply = () => {
-    if (!waiting) return;
-    navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload());
-    waiting.postMessage('SKIP_WAITING');
-  };
+  const apply = () => waiting && activate(waiting);
 
   return { available: waiting !== null, apply };
 }
