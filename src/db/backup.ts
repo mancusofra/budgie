@@ -5,9 +5,10 @@ import {
   categories,
   recurring,
   settings,
+  syncTombstones,
   transactions,
 } from './schema';
-import { assignDefaultGroups } from './seed';
+import { assignDefaultGroups, assignFixedIds } from './seed';
 import { inTransaction } from './transaction';
 import type { AppDatabase } from './types';
 
@@ -110,5 +111,9 @@ export async function restoreBackup(db: AppDatabase, backup: Backup) {
     }
     // Backups made before spending groups: categories without a group get the default one
     await assignDefaultGroups(tx);
+    // Older backups: default categories and Cash get their fixed ids
+    await assignFixedIds(tx);
+    // The restored data replaces everything: no deletions left to sync
+    await tx.delete(syncTombstones).run();
   });
 }

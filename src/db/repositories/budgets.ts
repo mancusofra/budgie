@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, lt, lte, sql } from 'drizzle-orm';
 
-import { createId } from '@/lib/id';
+import { budgetId } from '@/lib/sync-ids';
 
 import { budgetMonths, budgets, type Budget } from '../schema';
 import { inTransaction, type Tx } from '../transaction';
@@ -38,7 +38,15 @@ export function createBudgetsRepo(db: AppDatabase) {
     if (inherited.length === 0) return;
     await tx
       .insert(b)
-      .values(inherited.map((row) => ({ ...row, id: createId(), month, createdAt: new Date() })))
+      .values(
+        inherited.map((row) => ({
+          ...row,
+          id: budgetId(month, row.categoryId),
+          month,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })),
+      )
       .run();
   };
 
@@ -85,12 +93,13 @@ export function createBudgetsRepo(db: AppDatabase) {
           await tx.update(b).set({ amount: input.amount }).where(eq(b.id, existing.id)).run();
         } else {
           const row: Budget = {
-            id: createId(),
+            id: budgetId(input.month, input.categoryId),
             categoryId: input.categoryId,
             amount: input.amount,
             period: 'month',
             month: input.month,
             createdAt: new Date(),
+            updatedAt: new Date(),
           };
           await tx.insert(b).values(row).run();
         }

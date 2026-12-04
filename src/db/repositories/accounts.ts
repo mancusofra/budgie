@@ -68,6 +68,7 @@ export function createAccountsRepo(db: AppDatabase) {
         sortOrder: (last?.max ?? -1) + 1,
         archived: false,
         createdAt: new Date(),
+        updatedAt: new Date(),
       };
       await db.insert(a).values(row);
       return row;

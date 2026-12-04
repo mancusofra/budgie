@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 
 import { createId } from '@/lib/id';
+import { SAVINGS_CATEGORY_ID } from '@/lib/sync-ids';
 
 import {
   budgets,
@@ -15,6 +16,8 @@ import { inTransaction } from '../transaction';
 import type { AppDatabase } from '../types';
 
 export type NewCategory = Pick<Category, 'name' | 'type' | 'icon' | 'color'> & {
+  /** Fixed id (same on every device); a random one when omitted. */
+  id?: string;
   /** Expense categories only; defaults to "need". Ignored for income. */
   spendingGroup?: SpendingGroup | null;
 };
@@ -57,10 +60,11 @@ export function createCategoriesRepo(db: AppDatabase) {
         ...input,
         spendingGroup: groupFor(input.type, input.spendingGroup),
         name: input.name.trim(),
-        id: createId(),
+        id: input.id ?? createId(),
         sortOrder: (last?.max ?? -1) + 1,
         archived: false,
         createdAt: new Date(),
+        updatedAt: new Date(),
       };
       await db.insert(c).values(row);
       return row;
@@ -96,7 +100,13 @@ export function createCategoriesRepo(db: AppDatabase) {
           .where(eq(c.id, existing.id));
         return { ...existing, spendingGroup: 'save', archived: false };
       }
-      return this.create({ name, type: 'expense', spendingGroup: 'save', ...SAVINGS_CATEGORY });
+      return this.create({
+        id: SAVINGS_CATEGORY_ID,
+        name,
+        type: 'expense',
+        spendingGroup: 'save',
+        ...SAVINGS_CATEGORY,
+      });
     },
 
     /** Categories with transactions are not deleted: they are archived. */
