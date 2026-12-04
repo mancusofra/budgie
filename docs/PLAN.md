@@ -117,7 +117,8 @@ The feature that defines the experience: it has to be very fast.
 
 - [x] Recurring transactions (subscriptions, rent, salary); reminders with notifications still
       to do
-- [ ] Automatic backup to Google Drive, then optional sync between devices
+- [ ] Sync between devices through a self-hosted Cloudflare server (in progress: data model,
+      merge engine and server done; app client and settings next)
 - [x] PDF report by period: summary, spending by category, month-by-month detail
 - [x] Spending groups (needs / wants / savings): group per category, adjustable shares, Stats
       section, optional Home ring (per-transaction override postponed)

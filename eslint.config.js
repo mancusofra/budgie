@@ -7,6 +7,6 @@ module.exports = defineConfig([
   expoConfig,
   prettierConfig,
   {
-    ignores: ['dist/*', 'src/db/migrations/*'],
+    ignores: ['dist/*', 'src/db/migrations/*', 'server/node_modules/*', 'server/.wrangler/*'],
   },
 ]);
