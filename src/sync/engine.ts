@@ -39,12 +39,12 @@ export type Change = {
 
 // --- Device state -------------------------------------------------------------
 
-async function getState(db: AppDatabase, key: string): Promise<string | undefined> {
+export async function getState(db: AppDatabase, key: string): Promise<string | undefined> {
   const row = await db.select().from(syncState).where(eq(syncState.key, key)).get();
   return row?.value;
 }
 
-async function setState(db: AppDatabase, key: string, value: string | null) {
+export async function setState(db: AppDatabase, key: string, value: string | null) {
   if (value === null) {
     await db.delete(syncState).where(eq(syncState.key, key)).run();
     return;
@@ -208,8 +208,9 @@ const id = (name: string) => sql.identifier(name);
 
 async function rowExists(tx: Tx, table: SyncedTable, rowId: string): Promise<boolean> {
   const pk = SYNCED_TABLES[table].pk;
-  const row = await tx.get(sql`SELECT 1 AS found FROM ${id(table)} WHERE ${id(pk)} = ${rowId}`);
-  return Boolean(row && (Array.isArray(row) ? row.length : Object.keys(row as object).length));
+  // all(), not get(): on iOS/Android get() leaves the statement open and COMMIT fails ("locked")
+  const rows = await tx.all(sql`SELECT 1 FROM ${id(table)} WHERE ${id(pk)} = ${rowId} LIMIT 1`);
+  return rows.length > 0;
 }
 
 /** References each table has to others: column → table, and whether it may be NULL. */
@@ -260,11 +261,14 @@ export async function applyRemoteChanges(
   db: AppDatabase,
   incoming: Change[],
   nowMs = Date.now(),
+  { includeOwn = false }: { includeOwn?: boolean } = {},
 ): Promise<number> {
   await collectLocalChanges(db);
   const me = await deviceId(db);
+  // Our own changes come back from the server: skip them, except in a snapshot
+  // (this device may have been wiped and must get its old rows back)
   const changes = [...incoming]
-    .filter((c) => isSyncedTable(c.table) && decodeHlc(c.hlc).node !== me)
+    .filter((c) => isSyncedTable(c.table) && (includeOwn || decodeHlc(c.hlc).node !== me))
     .sort((a, b) => (a.hlc < b.hlc ? -1 : a.hlc > b.hlc ? 1 : 0));
   if (changes.length === 0) return 0;
 
@@ -366,4 +370,170 @@ async function applyOne(tx: Tx, change: Change, created: Set<string>): Promise<b
   );
   await setFieldClocks(tx, table, rowId, winning, change.hlc);
   return true;
+}
+
+// --- Whole-database operations ---------------------------------------------------
+
+const settingsFilter = sql.raw(`\`key\` IN (${SHARED_SETTINGS.map((k) => `'${k}'`).join(', ')})`);
+
+function rowJson(table: SyncedTable) {
+  return sql.raw(
+    `json_object(${SYNCED_TABLES[table].columns.map((c) => `'${c}', \`${c}\``).join(', ')})`,
+  );
+}
+
+async function scalarRows(db: AppDatabase, query: ReturnType<typeof sql>): Promise<string[]> {
+  const rows = (await db.all(query)) as unknown[];
+  return rows.map((r) => String(Array.isArray(r) ? r[0] : Object.values(r as object)[0]));
+}
+
+/**
+ * Records every synced row as a local change, to be sent and merged like any
+ * other edit (joining a vault with this device's data). The changes are dated
+ * when each row was last modified, so the more recent side wins field by
+ * field; pass `changedAt` to date them all (e.g. now, to win everywhere).
+ */
+export async function recordAllRows(db: AppDatabase, changedAt?: number) {
+  await inTransaction(db, async (tx) => {
+    for (const table of Object.keys(SYNCED_TABLES) as SyncedTable[]) {
+      const { pk } = SYNCED_TABLES[table];
+      const where = table === 'settings' ? sql` WHERE ${settingsFilter}` : sql``;
+      const at = changedAt === undefined ? id(UPDATED_AT) : sql`${changedAt}`;
+      await tx.run(
+        sql`INSERT INTO sync_outbox (table_name, row_id, op, fields, data, changed_at)
+            SELECT ${table}, ${id(pk)}, 'upsert', NULL, ${rowJson(table)}, ${at}
+            FROM ${id(table)}${where}`,
+      );
+    }
+  });
+}
+
+/**
+ * Dates the recorded writes of these rows at 0, so any other version wins
+ * (joining with "merge": defaults and settings both sides have keep the
+ * vault's version, this device's own rows are added).
+ */
+export async function yieldRows(db: AppDatabase, keys: { table: string; rowId: string }[]) {
+  await inTransaction(db, async (tx) => {
+    for (const { table, rowId } of keys) {
+      await tx
+        .update(syncOutbox)
+        .set({ changedAt: 0 })
+        .where(and(eq(syncOutbox.tableName, table), eq(syncOutbox.rowId, rowId)))
+        .run();
+    }
+  });
+}
+
+/** Records deletes of rows this device doesn't have (joining with "keep this device"). */
+export async function recordDeletes(
+  db: AppDatabase,
+  keys: { table: SyncedTable; rowId: string }[],
+  changedAt: number,
+) {
+  for (const { table, rowId } of keys) {
+    await db
+      .insert(syncOutbox)
+      .values({ tableName: table, rowId, op: 'delete', fields: null, data: null, changedAt })
+      .run();
+    await db
+      .insert(syncTombstones)
+      .values({ tableName: table, rowId, deletedAt: new Date(changedAt) })
+      .onConflictDoNothing()
+      .run();
+  }
+}
+
+/** Rows deleted here (for a new vault: the deletes must reach every device). */
+export async function tombstoneKeys(db: AppDatabase) {
+  const stones = await db.select().from(syncTombstones).all();
+  return stones
+    .filter((t) => isSyncedTable(t.tableName))
+    .map((t) => ({ table: t.tableName as SyncedTable, rowId: t.rowId }));
+}
+
+/** Every synced row this device has, as "table\u0000id" keys. */
+export async function localRowKeys(db: AppDatabase): Promise<Set<string>> {
+  const keys = new Set<string>();
+  for (const table of Object.keys(SYNCED_TABLES) as SyncedTable[]) {
+    const where = table === 'settings' ? sql` WHERE ${settingsFilter}` : sql``;
+    const pk = id(SYNCED_TABLES[table].pk);
+    for (const rowId of await scalarRows(db, sql`SELECT ${pk} FROM ${id(table)}${where}`)) {
+      keys.add(`${table}\u0000${rowId}`);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Deletes every synced row and the sync bookkeeping, without recording it
+ * (joining a vault with "use the server's data"). Per-device settings stay.
+ */
+export async function wipeSyncedData(db: AppDatabase) {
+  await inTransaction(db, async (tx) => {
+    await setState(tx, 'applying', '1');
+    await tx.run(sql`PRAGMA defer_foreign_keys = ON`);
+    for (const table of [...(Object.keys(SYNCED_TABLES) as SyncedTable[])].reverse()) {
+      const where = table === 'settings' ? sql` WHERE ${settingsFilter}` : sql``;
+      await tx.run(sql`DELETE FROM ${id(table)}${where}`);
+    }
+    await tx.delete(syncTombstones).run();
+    await tx.delete(syncClocks).run();
+    await tx.delete(syncOutbox).run();
+    await tx.delete(syncPending).run();
+    await setState(tx, 'applying', null);
+  });
+}
+
+/**
+ * The whole synced state as changes: each row split by the timestamp of its
+ * fields (so the per-field merge stays exact), plus one delete per tombstone.
+ * Uploaded as an encrypted snapshot, it lets the server drop older changes.
+ */
+export async function buildSnapshot(db: AppDatabase): Promise<Change[]> {
+  await collectLocalChanges(db);
+  const me = await deviceId(db);
+  const clocks = new Map<string, Map<string, string>>();
+  for (const c of await db.select().from(syncClocks).all()) {
+    const key = `${c.tableName}\u0000${c.rowId}`;
+    if (!clocks.has(key)) clocks.set(key, new Map());
+    clocks.get(key)!.set(c.field, c.hlc);
+  }
+  const out: Change[] = [];
+  for (const table of Object.keys(SYNCED_TABLES) as SyncedTable[]) {
+    const { pk, columns } = SYNCED_TABLES[table];
+    const where = table === 'settings' ? sql` WHERE ${settingsFilter}` : sql``;
+    for (const json of await scalarRows(
+      db,
+      sql`SELECT ${rowJson(table)} FROM ${id(table)}${where}`,
+    )) {
+      const data = JSON.parse(json) as Record<string, unknown>;
+      const rowId = String(data[pk]);
+      const fieldClocks = clocks.get(`${table}\u0000${rowId}`);
+      const fallback = encodeHlc({ ms: Number(data[UPDATED_AT] ?? 0), counter: 0, node: me });
+      const groups = new Map<string, string[]>();
+      for (const field of columns) {
+        if (field === UPDATED_AT) continue;
+        const hlc = fieldClocks?.get(field) ?? fallback;
+        groups.set(hlc, [...(groups.get(hlc) ?? []), field]);
+      }
+      // Oldest first: the first change creates the row with every column
+      const ordered = [...groups.entries()].sort(([x], [y]) => (x < y ? -1 : 1));
+      for (const [hlc, fields] of ordered) {
+        out.push({ hlc, table, rowId, op: 'upsert', fields, data });
+      }
+    }
+  }
+  for (const t of await db.select().from(syncTombstones).all()) {
+    if (!isSyncedTable(t.tableName)) continue;
+    out.push({
+      hlc: encodeHlc({ ms: t.deletedAt.getTime(), counter: 0, node: me }),
+      table: t.tableName,
+      rowId: t.rowId,
+      op: 'delete',
+      fields: [],
+      data: null,
+    });
+  }
+  return out;
 }

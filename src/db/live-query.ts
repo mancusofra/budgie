@@ -62,6 +62,11 @@ function subscribe(subscriber: Subscriber) {
   };
 }
 
+/** Calls `run` (batched) whenever one of the tables changes; returns the unsubscribe. */
+export function onTablesChanged(tables: string[], run: () => void): () => void {
+  return subscribe({ tables: new Set(tables), run });
+}
+
 /**
  * Re-runs every live query. Needed after a DELETE without WHERE (reset,
  * restore): SQLite runs it with the "truncate optimization", which doesn't notify.
