@@ -154,3 +154,51 @@ export type Frequency = Recurring['frequency'];
 export type CategoryType = Category['type'];
 export type SpendingGroup = NonNullable<Category['spendingGroup']>;
 export type TransactionType = Transaction['type'];
+
+// --- Sync engine (per device, never synced themselves) ---------------------
+
+/** Device state for sync: device id, logical clock, recording/applying flags. */
+export const syncState = sqliteTable('sync_state', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});
+
+/**
+ * Local writes not yet turned into changes, in order. Filled by triggers
+ * (migration 0008) while sync is on; drained by the engine.
+ */
+export const syncOutbox = sqliteTable('sync_outbox', {
+  seq: integer('seq').primaryKey({ autoIncrement: true }),
+  tableName: text('table_name').notNull(),
+  rowId: text('row_id').notNull(),
+  op: text('op', { enum: ['upsert', 'delete'] }).notNull(),
+  /** JSON array of changed columns (nulls for unchanged ones); NULL = all. */
+  fields: text('fields'),
+  /** JSON object with the whole row after the write; NULL for a delete. */
+  data: text('data'),
+  /** When the write happened (ms). */
+  changedAt: integer('changed_at').notNull(),
+});
+
+/** Changes made here, with their logical time, waiting to be sent. */
+export const syncPending = sqliteTable('sync_pending', {
+  hlc: text('hlc').primaryKey(),
+  tableName: text('table_name').notNull(),
+  rowId: text('row_id').notNull(),
+  op: text('op', { enum: ['upsert', 'delete'] }).notNull(),
+  /** JSON array of changed columns. */
+  fields: text('fields').notNull(),
+  data: text('data'),
+});
+
+/** Logical time of the last change of every field of every synced row. */
+export const syncClocks = sqliteTable(
+  'sync_clocks',
+  {
+    tableName: text('table_name').notNull(),
+    rowId: text('row_id').notNull(),
+    field: text('field').notNull(),
+    hlc: text('hlc').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tableName, t.rowId, t.field] })],
+);

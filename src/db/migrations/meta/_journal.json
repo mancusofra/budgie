@@ -50,6 +50,20 @@
       "when": 1796404278176,
       "tag": "0006_sync_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796405800053,
+      "tag": "0007_sync_engine",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796405800572,
+      "tag": "0008_sync_outbox",
+      "breakpoints": true
     }
   ]
 }
