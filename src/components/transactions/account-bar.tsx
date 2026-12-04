@@ -7,6 +7,7 @@ import { Surface } from '@/components/ui/surface';
 import { Text } from '@/components/ui/text';
 import { useAccounts, useAccountScope } from '@/features/accounts/hooks';
 import { useTheme } from '@/hooks/use-theme';
+import { SyncBadge } from '@/features/sync/sync-badge';
 import { useUIStore } from '@/store/ui';
 import { Spacing } from '@/theme';
 
@@ -40,15 +41,18 @@ export function AccountBar() {
           <MaterialCommunityIcons name="chevron-down" size={18} color={theme.textSecondary} />
         </Surface>
       </Pressable>
-      <Pressable
-        onPress={() => router.push('/transfer/new')}
-        accessibilityRole="button"
-        accessibilityLabel={t('transfer.new')}
-        hitSlop={8}>
-        <Surface interactive style={styles.round}>
-          <MaterialCommunityIcons name="swap-horizontal" size={22} color={theme.text} />
-        </Surface>
-      </Pressable>
+      <View style={styles.trailing}>
+        <SyncBadge />
+        <Pressable
+          onPress={() => router.push('/transfer/new')}
+          accessibilityRole="button"
+          accessibilityLabel={t('transfer.new')}
+          hitSlop={8}>
+          <Surface interactive style={styles.round}>
+            <MaterialCommunityIcons name="swap-horizontal" size={22} color={theme.text} />
+          </Surface>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -65,6 +69,7 @@ const styles = StyleSheet.create({
     maxWidth: 260,
   },
   label: { fontWeight: '600', flexShrink: 1 },
+  trailing: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   round: {
     width: 40,
     height: 40,
