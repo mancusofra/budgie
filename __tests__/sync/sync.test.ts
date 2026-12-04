@@ -5,6 +5,7 @@
 import { eq } from 'drizzle-orm';
 
 import { categories, transactions } from '@/db/schema';
+import { createBackup, restoreBackup } from '@/db/backup';
 import { seedDatabase } from '@/db/seed';
 import { CASH_ACCOUNT_ID } from '@/lib/sync-ids';
 import { SyncHttpError } from '@/sync/client';
@@ -15,7 +16,11 @@ import {
   createVault,
   disconnect,
   getConfig,
+  hasOwnData,
   joinVault,
+  pairingText,
+  parsePairing,
+  pendingCount,
   listDevices,
   syncNow,
   type SyncOptions,
@@ -81,6 +86,24 @@ describe('sync codes', () => {
     expect(code).toMatch(/^([0-9A-Z]{4}-){7}[0-9A-Z]{4}$/);
     expect(normalizeSyncCode(code.toLowerCase().replace(/-/g, ' '))).toBe(code);
     expect(normalizeSyncCode('too short')).toBeNull();
+  });
+});
+
+describe('pairing text', () => {
+  it('carries address and code, and is read back however it was pasted', () => {
+    const code = generateSyncCode();
+    const text = pairingText('https://sync.example', code);
+    expect(parsePairing(text)).toEqual({ url: 'https://sync.example', code });
+    expect(parsePairing(`  ${text.replace(code, code.toLowerCase())}\n`)).toEqual({
+      url: 'https://sync.example',
+      code,
+    });
+    expect(parsePairing(`budgie-sync:sync.example/#${code}`)).toEqual({
+      url: 'https://sync.example',
+      code,
+    });
+    expect(parsePairing('https://sync.example')).toBeNull();
+    expect(parsePairing('budgie-sync:https://sync.example#NOPE')).toBeNull();
   });
 });
 
@@ -212,5 +235,37 @@ describe('sync', () => {
     });
     await disconnect(a.db);
     expect(await syncNow(a.db, a.opts)).toBeNull();
+  });
+
+  it('knows whether this device has data of its own and what is waiting', async () => {
+    expect(await hasOwnData(a.db)).toBe(false); // defaults only
+    await expense(a, 'Pizza');
+    expect(await hasOwnData(a.db)).toBe(true);
+    expect(await pendingCount(a.db)).toBe(0); // sync off: nothing recorded
+    await createVault(a.db, URL, a.opts);
+    expect(await pendingCount(a.db)).toBe(0);
+    await expense(a, 'Bar');
+    expect(await pendingCount(a.db)).toBe(1);
+  });
+
+  it('a backup restored and sent to all replaces the data everywhere', async () => {
+    await expense(a, 'Pizza');
+    const backup = await createBackup(a.db);
+    const code = await createVault(a.db, URL, a.opts);
+    await joinVault(b.db, URL, code, 'merge', b.opts);
+    await expense(b, 'Cinema');
+    await a.repos.categories.update('cat:food', { name: 'Spesa' });
+    await syncNow(b.db, b.opts);
+    await syncNow(a.db, a.opts);
+    expect(await notes(a)).toEqual(['Cinema', 'Pizza']);
+
+    await restoreBackup(a.db, backup);
+    expect(await syncNow(a.db, { ...a.opts, forceSnapshot: true })).toMatchObject({
+      snapshot: true,
+    });
+    await syncNow(b.db, b.opts);
+    expect(await notes(b)).toEqual(['Pizza']);
+    expect(await catName(b, 'cat:food')).toBe(await catName(a, 'cat:food'));
+    expect(await catName(b, 'cat:food')).not.toBe('Spesa');
   });
 });

@@ -1,3 +1,5 @@
+import { sql } from 'drizzle-orm';
+
 import type { AppDatabase } from '@/db/types';
 
 import { SyncHttpError, SyncServer, type RemoteChange } from './client';
@@ -49,6 +51,8 @@ export type SyncOptions = {
   now?: () => number;
   /** Changes after the last snapshot before uploading a new one. */
   snapshotEvery?: number;
+  /** Upload a snapshot at the end of this round (e.g. after a restore). */
+  forceSnapshot?: boolean;
 };
 
 /** How to join a vault that already has data. */
@@ -180,6 +184,49 @@ function liveKeys(changes: Change[]) {
   return [...last.values()]
     .filter((c) => c.op === 'upsert')
     .map(({ table, rowId }) => ({ table, rowId }));
+}
+
+// --- Pairing ------------------------------------------------------------------
+
+const PAIRING_PREFIX = 'budgie-sync:';
+
+/** What the QR holds and "Copy" copies: server address and code together. */
+export function pairingText(url: string, code: string): string {
+  return `${PAIRING_PREFIX}${url}#${code}`;
+}
+
+/** Address and code from a scanned or pasted pairing text; null if it isn't one. */
+export function parsePairing(text: string): { url: string; code: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed.toLowerCase().startsWith(PAIRING_PREFIX)) return null;
+  const rest = trimmed.slice(PAIRING_PREFIX.length);
+  const hash = rest.lastIndexOf('#');
+  if (hash <= 0) return null;
+  const code = normalizeSyncCode(rest.slice(hash + 1));
+  if (!code) return null;
+  return { url: normalizeServerUrl(rest.slice(0, hash)), code };
+}
+
+/** Changes made here and not yet sent. */
+export async function pendingCount(db: AppDatabase): Promise<number> {
+  const rows = (await db.all(
+    sql`SELECT (SELECT COUNT(*) FROM sync_pending) + (SELECT COUNT(*) FROM sync_outbox)`,
+  )) as unknown[];
+  const first = rows[0];
+  return Number(Array.isArray(first) ? first[0] : Object.values(first as object)[0]) || 0;
+}
+
+/**
+ * Whether this device holds data of its own (transactions, recurring rules,
+ * budgets): joining then asks how to merge; otherwise it just downloads.
+ */
+export async function hasOwnData(db: AppDatabase): Promise<boolean> {
+  const rows = (await db.all(
+    sql`SELECT EXISTS (SELECT 1 FROM transactions) OR EXISTS (SELECT 1 FROM recurring)
+          OR EXISTS (SELECT 1 FROM budgets)`,
+  )) as unknown[];
+  const first = rows[0];
+  return Boolean(Number(Array.isArray(first) ? first[0] : Object.values(first as object)[0]));
 }
 
 // --- Setting up ---------------------------------------------------------------
@@ -323,7 +370,8 @@ export async function syncNow(
 
   // 3. Compact: everything up to lastSeq is merged here and nothing is left to send
   if (
-    lastSeq - snapshotSeq >= (options.snapshotEvery ?? SNAPSHOT_EVERY) &&
+    lastSeq > snapshotSeq &&
+    (options.forceSnapshot || lastSeq - snapshotSeq >= (options.snapshotEvery ?? SNAPSHOT_EVERY)) &&
     (await pendingChanges(db, 1)).length === 0
   ) {
     const changes = await buildSnapshot(db);

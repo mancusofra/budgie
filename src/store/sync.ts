@@ -15,6 +15,8 @@ type SyncState = {
   status: SyncStatus;
   problem?: SyncProblem;
   lastSyncAt: number | null;
+  /** Changes made here and not yet sent. */
+  pending: number;
   /** Bumped to ask the background loop for a sync now (e.g. after setting it up). */
   requested: number;
   set: (state: Partial<Omit<SyncState, 'set' | 'request'>>) => void;
@@ -24,6 +26,7 @@ type SyncState = {
 export const useSyncStore = create<SyncState>((set) => ({
   status: 'off',
   lastSyncAt: null,
+  pending: 0,
   requested: 0,
   set: (state) => set(state),
   request: () => set((s) => ({ requested: s.requested + 1 })),

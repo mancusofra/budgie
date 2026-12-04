@@ -5,9 +5,11 @@ import { db } from '@/db/client';
 import { onTablesChanged, refreshLiveQueries } from '@/db/live-query';
 import { syncOutbox } from '@/db/schema';
 import { useSyncStore, type SyncProblem } from '@/store/sync';
+
+import { exclusive } from './actions';
 import { SyncHttpError, SyncNetworkError } from '@/sync/client';
 import { ClockDriftError } from '@/sync/hlc';
-import { getConfig, lastSyncAt, syncNow } from '@/sync/sync';
+import { getConfig, lastSyncAt, pendingCount, syncNow } from '@/sync/sync';
 import { SYNCED_TABLES } from '@/sync/tables';
 
 /** Quiet time after a local edit before sending it. */
@@ -17,12 +19,34 @@ const RETRY_MS = 60_000;
 /** While the app is open: fetch other devices' edits this often. */
 const POLL_MS = 120_000;
 
+/** Shown in the device list of the other devices, e.g. "iPhone", "Safari · Mac · App". */
 export function deviceLabel(): string {
-  if (Platform.OS === 'ios') return 'iPhone';
+  if (Platform.OS === 'ios') return Platform.isPad ? 'iPad' : 'iPhone';
   if (Platform.OS === 'android') return 'Android';
-  const standalone =
-    typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches;
-  return standalone ? 'Web app' : 'Browser';
+  if (typeof navigator === 'undefined') return 'Web';
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /Firefox\//.test(ua)
+      ? 'Firefox'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Safari\//.test(ua)
+          ? 'Safari'
+          : 'Browser';
+  const system = /iPhone|iPad/.test(ua)
+    ? 'iOS'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /Mac OS X/.test(ua)
+        ? 'Mac'
+        : /Windows/.test(ua)
+          ? 'Windows'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : '';
+  const installed = window.matchMedia?.('(display-mode: standalone)').matches;
+  return [browser, system, installed ? 'App' : ''].filter(Boolean).join(' · ');
 }
 
 function problemOf(error: unknown): SyncProblem | undefined {
@@ -59,14 +83,20 @@ export function SyncManager() {
       running = true;
       try {
         if (!(await getConfig(db))) {
-          store.set({ status: 'off', problem: undefined });
+          store.set({ status: 'off', problem: undefined, pending: 0 });
           return;
         }
         store.set({ status: 'syncing' });
-        const result = await syncNow(db, { deviceName: deviceLabel() });
+        const result = await exclusive(() => syncNow(db, { deviceName: deviceLabel() }));
         if (result && result.received > 0) refreshLiveQueries();
-        store.set({ status: 'idle', problem: undefined, lastSyncAt: await lastSyncAt(db) });
+        store.set({
+          status: 'idle',
+          problem: undefined,
+          lastSyncAt: await lastSyncAt(db),
+          pending: await pendingCount(db),
+        });
       } catch (error) {
+        store.set({ pending: await pendingCount(db).catch(() => 0) });
         if (error instanceof SyncNetworkError) {
           store.set({ status: 'offline', problem: undefined });
           if (!stopped) timer = setTimeout(run, RETRY_MS);
@@ -98,6 +128,7 @@ export function SyncManager() {
       void (async () => {
         const row = await db.select({ seq: syncOutbox.seq }).from(syncOutbox).limit(1).get();
         if (!row || stopped) return;
+        useSyncStore.getState().set({ pending: await pendingCount(db) });
         clearTimeout(timer);
         timer = setTimeout(run, DEBOUNCE_MS);
       })();

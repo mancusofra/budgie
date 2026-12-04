@@ -9,6 +9,7 @@ import {
   transactions,
 } from './schema';
 import { assignDefaultGroups, assignFixedIds } from './seed';
+import { isRecording } from '@/sync/engine';
 import { inTransaction } from './transaction';
 import type { AppDatabase } from './types';
 
@@ -113,7 +114,9 @@ export async function restoreBackup(db: AppDatabase, backup: Backup) {
     await assignDefaultGroups(tx);
     // Older backups: default categories and Cash get their fixed ids
     await assignFixedIds(tx);
-    // The restored data replaces everything: no deletions left to sync
-    await tx.delete(syncTombstones).run();
+    // Sync off: the restored data replaces everything, no deletions left to
+    // sync (they would block the vault's rows when joining later). Sync on: the
+    // deletions must reach the other devices, snapshots included.
+    if (!(await isRecording(tx))) await tx.delete(syncTombstones).run();
   });
 }

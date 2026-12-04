@@ -10,12 +10,14 @@ import { Text } from './text';
 type Props = {
   title: string;
   value?: string;
+  /** Second line under the title. */
+  subtitle?: string;
   leading?: ReactNode;
   onPress: () => void;
 };
 
 /** Navigation row (settings, lists): icon, title, value and chevron. */
-export function NavRow({ title, value, leading, onPress }: Props) {
+export function NavRow({ title, value, subtitle, leading, onPress }: Props) {
   const theme = useTheme();
   return (
     <Pressable
@@ -23,9 +25,20 @@ export function NavRow({ title, value, leading, onPress }: Props) {
       accessibilityRole="button"
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
       {leading}
-      <Text style={styles.title} numberOfLines={1}>
-        {title}
-      </Text>
+      {subtitle ? (
+        <View style={styles.titles}>
+          <Text style={styles.titleText} numberOfLines={1}>
+            {title}
+          </Text>
+          <Text variant="caption" color="textSecondary" numberOfLines={2}>
+            {subtitle}
+          </Text>
+        </View>
+      ) : (
+        <Text style={styles.title} numberOfLines={1}>
+          {title}
+        </Text>
+      )}
       {value ? (
         <Text color="textSecondary" numberOfLines={1} style={styles.value}>
           {value}
@@ -49,6 +62,8 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.three - 2,
   },
   title: { flex: 1, fontWeight: '500' },
+  titles: { flex: 1, gap: Spacing.half },
+  titleText: { fontWeight: '500' },
   value: { maxWidth: '45%', ...TabularNums },
   separator: { height: StyleSheet.hairlineWidth },
 });

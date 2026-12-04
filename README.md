@@ -39,8 +39,10 @@
 - **Your data stays yours**: everything is stored on the device. JSON backup and restore, CSV or
   JSON export by date range, biometric lock.
 - **Web version (PWA)**: the same app in the browser, installable on the home screen and usable
-  offline; a sidebar layout on wide screens. Its data stays in the browser, separate from the
-  phone app (move it with backup and restore).
+  offline; a sidebar layout on wide screens.
+- **Optional sync** between the app, the web app and the browser through **your own** Cloudflare
+  server (see [server/README.md](server/README.md)): no account, end-to-end encrypted, paired with
+  a QR code. Off by default; without it each copy keeps its own data.
 - Light and dark theme, English and Italian, accessibility (screen readers, large text, AA
   contrast).
 

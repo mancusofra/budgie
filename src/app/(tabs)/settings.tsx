@@ -19,6 +19,11 @@ import { useRecurringList } from '@/features/recurring/hooks';
 import { authenticate } from '@/features/settings/app-lock';
 import { useDataTransfer } from '@/features/settings/data-transfer';
 import { useInstall } from '@/features/web/pwa';
+import { syncAction } from '@/features/sync/actions';
+import { useSyncConfig } from '@/features/sync/hooks';
+import { deviceLabel } from '@/features/sync/sync-manager';
+import { useSyncStore } from '@/store/sync';
+import { disconnect, syncNow } from '@/sync/sync';
 import {
   useCurrency,
   useResetDatabase,
@@ -51,6 +56,8 @@ export default function SettingsScreen() {
 
   const currency = useCurrency();
   const install = useInstall();
+  const syncConfig = useSyncConfig();
+  const syncStatus = useSyncStore((st) => st.status);
   const groupsEnabled = settings.groupsEnabled === true;
 
   // The first time groups are turned on: savings category and setup sheet
@@ -86,6 +93,42 @@ export default function SettingsScreen() {
     }
     if (!backup) return;
     const chosen = backup;
+    const doRestore = async () => {
+      await restore(chosen);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert(t('settings.restoreDone'));
+    };
+    // Sync on: send the restored data to every device, or leave the sync
+    if (syncConfig?.url) {
+      Alert.alert(t('sync.restoreTitle'), t('sync.restoreMessage'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('sync.restoreAll'),
+          onPress: () =>
+            syncAction(async () => {
+              await restore(chosen);
+              await syncNow(db, { deviceName: deviceLabel(), forceSnapshot: true }).catch(
+                () => null, // offline: the changes are queued
+              );
+            }).then(
+              () => {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                Alert.alert(t('settings.restoreDone'));
+              },
+              (e) => Alert.alert(t('settings.restoreError'), String(e)),
+            ),
+        },
+        {
+          text: t('sync.restoreHere'),
+          style: 'destructive',
+          onPress: () =>
+            syncAction(() => disconnect(db))
+              .then(doRestore)
+              .catch((e) => Alert.alert(t('settings.restoreError'), String(e))),
+        },
+      ]);
+      return;
+    }
     Alert.alert(
       t('settings.restoreConfirmTitle'),
       t('settings.restoreConfirmMessage', {
@@ -97,11 +140,7 @@ export default function SettingsScreen() {
         {
           text: t('settings.restore'),
           style: 'destructive',
-          onPress: async () => {
-            await restore(chosen);
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            Alert.alert(t('settings.restoreDone'));
-          },
+          onPress: doRestore,
         },
       ],
     );
@@ -385,6 +424,34 @@ export default function SettingsScreen() {
             {t('settings.dataHint')}
             {Platform.OS === 'web' ? ` ${t('web.dataNote')}` : ''}
           </Text>
+        </View>
+
+        <View style={styles.section}>
+          <Text variant="overline" color="textSecondary">
+            {t('sync.title')}
+          </Text>
+          <Surface style={styles.listCard}>
+            <NavRow
+              title={t('sync.title')}
+              value={
+                !syncConfig?.url
+                  ? undefined
+                  : syncStatus === 'error'
+                    ? t('sync.statusError')
+                    : syncStatus === 'offline'
+                      ? 'Offline'
+                      : 'On'
+              }
+              onPress={() => router.push('/sync')}
+              leading={
+                <MaterialCommunityIcons
+                  name={syncConfig?.url ? 'cloud-sync-outline' : 'cloud-off-outline'}
+                  size={22}
+                  color={theme.primary}
+                />
+              }
+            />
+          </Surface>
         </View>
 
         {__DEV__ && (
