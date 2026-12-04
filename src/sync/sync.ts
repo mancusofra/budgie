@@ -223,7 +223,7 @@ export async function pendingCount(db: AppDatabase): Promise<number> {
 export async function hasOwnData(db: AppDatabase): Promise<boolean> {
   const rows = (await db.all(
     sql`SELECT EXISTS (SELECT 1 FROM transactions) OR EXISTS (SELECT 1 FROM recurring)
-          OR EXISTS (SELECT 1 FROM budgets)`,
+          OR EXISTS (SELECT 1 FROM budgets) OR EXISTS (SELECT 1 FROM debts)`,
   )) as unknown[];
   const first = rows[0];
   return Boolean(Number(Array.isArray(first) ? first[0] : Object.values(first as object)[0]));

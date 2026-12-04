@@ -79,6 +79,21 @@ export const SYNCED_TABLES = {
     pk: 'id',
     columns: ['id', 'category_id', 'amount', 'period', 'month', 'created_at', 'updated_at'],
   },
+  debts: {
+    pk: 'id',
+    columns: [
+      'id',
+      'direction',
+      'person',
+      'amount',
+      'repaid',
+      'note',
+      'date',
+      'settled_at',
+      'created_at',
+      'updated_at',
+    ],
+  },
   settings: { pk: 'key', columns: ['key', 'value', 'updated_at'] },
 } as const;
 

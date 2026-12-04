@@ -135,8 +135,8 @@ describe('sync screens', () => {
     expect(screen.getByText(deviceLabel())).toBeTruthy();
   });
 
-  it('shows the Home badge only when something needs attention', async () => {
-    await act(async () => useSyncStore.getState().set({ status: 'idle', pending: 0 }));
+  it('shows the Home sync button only while sync is on', async () => {
+    await act(async () => useSyncStore.getState().set({ status: 'off', pending: 0 }));
     const { toJSON } = await render(<SyncBadge />);
     expect(toJSON()).toBeNull();
     await act(async () => useSyncStore.getState().set({ status: 'offline', pending: 3 }));

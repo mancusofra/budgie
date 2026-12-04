@@ -268,4 +268,29 @@ describe('sync', () => {
     expect(await catName(b, 'cat:food')).toBe(await catName(a, 'cat:food'));
     expect(await catName(b, 'cat:food')).not.toBe('Spesa');
   });
+
+  it('debts travel between devices, repayments and deletes included', async () => {
+    const code = await createVault(a.db, URL, a.opts);
+    await joinVault(b.db, URL, code, 'merge', b.opts);
+    const loan = await a.repos.debts.create({
+      direction: 'owed',
+      person: 'Marco',
+      amount: 5000,
+      date: new Date(2026, 10, 3),
+    });
+    await syncNow(a.db, a.opts);
+    await syncNow(b.db, b.opts);
+    expect(await b.repos.debts.getById(loan.id)).toMatchObject({ person: 'Marco', repaid: 0 });
+
+    await b.repos.debts.repay(loan.id, 2000);
+    await syncNow(b.db, b.opts);
+    await syncNow(a.db, a.opts);
+    expect(await a.repos.debts.getById(loan.id)).toMatchObject({ repaid: 2000, settledAt: null });
+    expect(sent.join('\n')).not.toContain('Marco');
+
+    await a.repos.debts.remove(loan.id);
+    await syncNow(a.db, a.opts);
+    await syncNow(b.db, b.opts);
+    expect(await b.repos.debts.all()).toEqual([]);
+  });
 });

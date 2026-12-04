@@ -15,6 +15,8 @@ import { db } from '@/db/client';
 import { generateDemoTransactions } from '@/db/demo';
 import { appVersion } from '@/features/about/changelog';
 import { categoryActions } from '@/features/categories/hooks';
+import { debtsSummary } from '@/features/debts/debts-chip';
+import { useDebtTotals } from '@/features/debts/hooks';
 import { useRecurringList } from '@/features/recurring/hooks';
 import { authenticate } from '@/features/settings/app-lock';
 import { useDataTransfer } from '@/features/settings/data-transfer';
@@ -146,6 +148,7 @@ export default function SettingsScreen() {
     );
   };
   const recurringCount = useRecurringList().length;
+  const debtTotals = useDebtTotals();
   const { version, build } = appVersion();
   const tabBarSpace = useTabBarSpace();
   const weekStart = settings.weekStart ?? 1;
@@ -376,6 +379,15 @@ export default function SettingsScreen() {
             {t('settings.data')}
           </Text>
           <Surface style={styles.listCard}>
+            <NavRow
+              title={t('debts.title')}
+              subtitle={debtsSummary(t, debtTotals, currency)}
+              onPress={() => router.push('/debts')}
+              leading={
+                <MaterialCommunityIcons name="hand-coin-outline" size={22} color={theme.primary} />
+              }
+            />
+            <RowSeparator />
             <NavRow
               title={t('settings.exportData')}
               onPress={() => router.push('/export')}

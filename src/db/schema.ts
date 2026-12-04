@@ -131,6 +131,32 @@ export const settings = sqliteTable('settings', {
 });
 
 /**
+ * Money lent to or borrowed from people ("Crediti e debiti"). A reminder only:
+ * never part of balances, statistics, spending groups or the PDF report, and
+ * repayments never create transactions. Amounts in the main currency.
+ */
+export const debts = sqliteTable(
+  'debts',
+  {
+    id: text('id').primaryKey(),
+    /** 'owed' = someone owes me, 'owe' = I owe someone. */
+    direction: text('direction', { enum: ['owed', 'owe'] }).notNull(),
+    person: text('person').notNull(),
+    /** Amount in minor units (cents), always positive. */
+    amount: integer('amount').notNull(),
+    /** Part already given back (minor units, 0 to amount). */
+    repaid: integer('repaid').notNull().default(0),
+    note: text('note'),
+    date: integer('date', { mode: 'timestamp_ms' }).notNull(),
+    /** When it was fully repaid; NULL while still open. */
+    settledAt: integer('settled_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('debts_direction_idx').on(t.direction, t.settledAt)],
+);
+
+/**
  * Rows deleted on this device, for sync: other devices must delete them too,
  * and a deleted row never comes back. Written by SQLite triggers (migration
  * 0006) on every delete; re-inserting the same id removes its tombstone.
@@ -154,6 +180,8 @@ export type Frequency = Recurring['frequency'];
 export type CategoryType = Category['type'];
 export type SpendingGroup = NonNullable<Category['spendingGroup']>;
 export type TransactionType = Transaction['type'];
+export type Debt = typeof debts.$inferSelect;
+export type DebtDirection = Debt['direction'];
 
 // --- Sync engine (per device, never synced themselves) ---------------------
 

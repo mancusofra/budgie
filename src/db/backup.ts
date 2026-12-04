@@ -3,6 +3,7 @@ import {
   budgetMonths,
   budgets,
   categories,
+  debts,
   recurring,
   settings,
   syncTombstones,
@@ -19,8 +20,9 @@ const LEGACY_BACKUP_FORMATS = ['moneta-backup'];
 /**
  * 2: recurring rules added (version 1 backups are restored without them).
  * 3: spending group on categories (older backups get it from the seed defaults).
+ * 4: debts ("Crediti e debiti"; older backups are restored without them).
  */
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
 /** Tables in insertion order (respects foreign keys). */
 const TABLES = {
@@ -30,6 +32,7 @@ const TABLES = {
   transactions,
   budgets,
   budgetMonths,
+  debts,
   settings,
 } as const;
 
@@ -87,6 +90,7 @@ export function parseBackup(json: string): Backup {
   }
   // Sections added after version 1: missing from older backups
   if (b.data && b.version < 2) b.data.recurring ??= [];
+  if (b.data && b.version < 4) b.data.debts ??= [];
   for (const name of Object.keys(TABLES) as TableName[]) {
     if (!Array.isArray(b.data?.[name])) throw new InvalidBackupError(`Missing section: ${name}`);
   }
