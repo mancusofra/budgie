@@ -16,6 +16,37 @@ export type Release = {
  */
 export const CHANGELOG: Release[] = [
   {
+    version: '0.4.0',
+    date: '2026-12-04',
+    changes: [
+      {
+        kind: 'new',
+        it: 'Sincronizzazione facoltativa tra app, versione web e browser tramite il tuo server Cloudflare, senza account e con i dati cifrati',
+        en: 'Optional sync between the app, the web version and the browser through your own Cloudflare server, with no account and encrypted data',
+      },
+      {
+        kind: 'new',
+        it: 'Collega un altro dispositivo con un QR o copiando un testo; elenco dei dispositivi collegati e cambio del codice',
+        en: 'Connect another device with a QR code or by copying a text; list of connected devices and code change',
+      },
+      {
+        kind: 'new',
+        it: 'Al primo collegamento scegli se unire i dati, usare quelli del server o quelli di questo dispositivo',
+        en: "On the first connection choose whether to merge the data, use the server's or this device's",
+      },
+      {
+        kind: 'new',
+        it: 'Una piccola nuvola in Home avvisa se ci sono modifiche in attesa o un errore di sincronizzazione',
+        en: 'A small cloud on Home tells you when changes are waiting or sync fails',
+      },
+      {
+        kind: 'fix',
+        it: 'Backup e ripristino restano come prima; con la sincronizzazione attiva il ripristino chiede se inviarlo a tutti i dispositivi',
+        en: 'Backup and restore work as before; with sync on, restoring asks whether to send it to every device',
+      },
+    ],
+  },
+  {
     version: '0.3.0',
     date: '2026-11-27',
     changes: [
