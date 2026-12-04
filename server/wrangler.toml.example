@@ -1,0 +1,18 @@
+# Copy to wrangler.toml (git-ignored) and fill in YOUR values:
+#   cp wrangler.toml.example wrangler.toml
+# Never commit wrangler.toml: it identifies your own server.
+
+name = "budgie-sync"            # your Worker's name (any)
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "budgie-sync"   # the name you used with `wrangler d1 create`
+database_id = ""                # printed by `wrangler d1 create`
+migrations_dir = "migrations"
+
+[vars]
+# How many vaults (sync codes) this server accepts. 5 is plenty for one
+# person; once your devices are set up you can lower it to stop new vaults.
+MAX_VAULTS = "5"

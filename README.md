@@ -93,6 +93,7 @@ src/
 └── theme/        colors and sizes
 __tests__/        tests (Jest)
 public/           web: service worker, manifest, icons
+server/           self-hosted sync server (Cloudflare Worker + D1), see server/README.md
 scripts/          web build helpers (post-build, local server)
 docs/             documentation and screenshots
 ```
