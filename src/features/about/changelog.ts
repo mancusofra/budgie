@@ -16,6 +16,32 @@ export type Release = {
  */
 export const CHANGELOG: Release[] = [
   {
+    version: '0.4.1',
+    date: '2026-12-04',
+    changes: [
+      {
+        kind: 'new',
+        it: 'Crediti e debiti: segna chi ti deve dei soldi e a chi li devi tu, con restituzioni anche parziali. Non cambia i saldi né le statistiche',
+        en: 'Debts: note down who owes you money and whom you owe, with partial repayments too. Balances and statistics stay the same',
+      },
+      {
+        kind: 'new',
+        it: "In Home una riga mostra quanto ti devono e quanto devi, solo quando c'è qualcosa di aperto; sempre raggiungibile da Impostazioni → Dati",
+        en: 'On Home a line shows what you are owed and what you owe, only when something is open; always reachable from Settings → Data',
+      },
+      {
+        kind: 'new',
+        it: 'Con la sincronizzazione attiva, un pulsante in Home sincronizza subito; tienilo premuto per aprire la Sincronizzazione',
+        en: 'With sync on, a button on Home syncs right away; hold it to open Sync',
+      },
+      {
+        kind: 'fix',
+        it: 'Versione web: se un aggiornamento arriva mentre la pagina si carica, si ricarica da sola invece di restare ferma',
+        en: 'Web version: if an update lands while the page loads, it reloads by itself instead of getting stuck',
+      },
+    ],
+  },
+  {
     version: '0.4.0',
     date: '2026-12-04',
     changes: [

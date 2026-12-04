@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { Text } from '@/components/ui/text';
 import type { Category } from '@/db/schema';
+import { DebtsChip } from '@/features/debts/debts-chip';
 import { useAccountScope } from '@/features/accounts/hooks';
 import { useCategories } from '@/features/categories/hooks';
 import {
@@ -357,6 +358,7 @@ export default function HomeScreen() {
         </View>
       </GestureDetector>
 
+      <DebtsChip />
       <View style={styles.actions}>
         <Button
           title={t('home.addExpense')}
