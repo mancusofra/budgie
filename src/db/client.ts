@@ -25,6 +25,8 @@ export function bootStep(step: string) {
     const w = window as unknown as { __budgieBoot?: string };
     // Once started, later renders don't move it back
     if (w.__budgieBoot !== 'ready') w.__budgieBoot = step;
+    // Started: a later stale page may reload by itself again
+    if (step === 'ready') sessionStorage.removeItem('budgie-stale-reload');
   }
 }
 
