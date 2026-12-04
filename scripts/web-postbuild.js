@@ -27,16 +27,33 @@ const files = [];
 })(dist);
 
 // Startup diagnostics: errors from the very first script, and a report on screen
-// if the app hasn't started after 12 s (no console on iPhone without a Mac)
+// if the app hasn't started after 12 s (no console on iPhone without a Mac).
+// A page from an older build whose scripts are gone (an update landed while it
+// loaded) reloads once by itself before showing the report.
 const buildStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 const diagnostics = `(function () {
   var errors = [];
-  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  var flag = 'budgie-stale-reload';
+  function retry() {
+    if (sessionStorage.getItem(flag)) return false;
+    sessionStorage.setItem(flag, '1');
+    location.reload();
+    return true;
+  }
+  // Capture phase: also sees scripts and styles that failed to load
+  window.addEventListener('error', function (e) {
+    var el = e.target;
+    if (el && el !== window && (el.src || el.href)) {
+      errors.push('failed to load ' + (el.src || el.href));
+      if (el.tagName === 'SCRIPT') retry();
+    } else errors.push(String(e.message || e));
+  }, true);
   window.addEventListener('unhandledrejection', function (e) {
     var r = e.reason; errors.push('Promise: ' + String((r && (r.stack || r.message)) || r));
   });
   setTimeout(function () {
     if (window.__budgieBoot === 'ready') return;
+    if (!window.__budgieBoot && retry()) return;
     var sw = navigator.serviceWorker;
     var info = [
       'Budgie non si è avviato / did not start',
@@ -46,6 +63,7 @@ const diagnostics = `(function () {
       'SharedArrayBuffer: ' + (typeof SharedArrayBuffer),
       'service worker: ' + (sw ? (sw.controller ? 'controlling' : 'not controlling') : 'unsupported'),
       'coi reload flag: ' + sessionStorage.getItem('budgie-coi-reload'),
+      'stale reload flag: ' + sessionStorage.getItem(flag),
       'url: ' + location.href,
       'ua: ' + navigator.userAgent,
       'errors: ' + (errors.length ? errors.join(' | ') : 'none')

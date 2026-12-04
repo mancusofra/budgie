@@ -7,6 +7,7 @@
  *    precache.json by scripts/web-postbuild.js); then it serves from the cache.
  * 3. Updates: a new build installs in the background and waits; the app shows
  *    "New version available" and sends SKIP_WAITING when the user taps Update.
+ *    The previous version's cache is kept until the next update.
  */
 const BASE = new URL('./', self.registration.scope).pathname;
 // Written by scripts/web-postbuild.js: a different value = a new version to install
@@ -32,11 +33,13 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      for (const key of await caches.keys()) {
-        if (key.startsWith('budgie-') && key !== 'budgie-' + VERSION) {
-          await caches.delete(key);
-        }
-      }
+      // Keep the previous version's files too: a page of that version may still
+      // be loading (its scripts would be gone otherwise and it wouldn't start).
+      // Cache names are listed oldest first; older versions are deleted.
+      const old = (await caches.keys()).filter(
+        (key) => key.startsWith('budgie-') && key !== 'budgie-' + VERSION,
+      );
+      for (const key of old.slice(0, -1)) await caches.delete(key);
       await self.clients.claim();
     })(),
   );
