@@ -1,7 +1,8 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
-import { createId } from '@/lib/id';
+import { CASH_ACCOUNT_ID, defaultCategoryId, SAVINGS_CATEGORY_ID } from '@/lib/sync-ids';
 
+import { SAVINGS_CATEGORY } from './repositories/categories';
 import type { SettingKey } from './repositories/settings';
 import {
   accounts,
@@ -10,6 +11,7 @@ import {
   categories,
   recurring,
   settings,
+  syncTombstones,
   transactions,
   type Category,
   type CategoryType,
@@ -22,8 +24,9 @@ import type { AppDatabase } from './types';
  * Increase when the default data changes.
  * v2: more muted category palette.
  * v3: spending groups assigned to expense categories.
+ * v4: fixed ids (same on every device) for default categories and the Cash account.
  */
-export const SEED_VERSION = 3;
+export const SEED_VERSION = 4;
 
 type Language = 'it' | 'en';
 
@@ -244,6 +247,7 @@ export async function seedDatabase(db: AppDatabase, { language, currency }: Seed
     } else {
       if (current < 2) await recolorDefaults(tx);
       if (current < 3) await assignDefaultGroups(tx);
+      if (current < 4) await assignFixedIds(tx);
     }
     await setSetting(tx, 'seedVersion', SEED_VERSION);
     return true;
@@ -260,6 +264,8 @@ export async function resetDatabase(db: AppDatabase, options: SeedOptions) {
     await tx.delete(categories).run();
     await tx.delete(accounts).run();
     await tx.delete(settings).run();
+    // Nothing deleted to sync: the data starts over
+    await tx.delete(syncTombstones).run();
   });
   return seedDatabase(db, options);
 }
@@ -279,7 +285,7 @@ async function insertDefaults(tx: Tx, language: string, currency: string) {
   const sortByType: Record<CategoryType, number> = { expense: 0, income: 0 };
 
   const categoryRows: Category[] = DEFAULT_CATEGORIES.map((c) => ({
-    id: createId(),
+    id: defaultCategoryId(c.key),
     name: c.name[lang],
     type: c.type,
     spendingGroup: c.type === 'expense' ? (c.group ?? 'need') : null,
@@ -288,13 +294,14 @@ async function insertDefaults(tx: Tx, language: string, currency: string) {
     sortOrder: sortByType[c.type]++,
     archived: false,
     createdAt: now,
+    updatedAt: now,
   }));
 
   await tx.insert(categories).values(categoryRows).run();
   await tx
     .insert(accounts)
     .values({
-      id: createId(),
+      id: CASH_ACCOUNT_ID,
       name: lang === 'it' ? 'Contanti' : 'Cash',
       currency,
       icon: 'cash',
@@ -347,4 +354,67 @@ export async function assignDefaultGroups(tx: Tx) {
       .where(eq(categories.id, row.id))
       .run();
   }
+}
+
+/**
+ * v4 (also after restoring an older backup): gives the default categories,
+ * the "Investments" category and the Cash account their fixed ids, so the
+ * same data on two devices is the same rows once they sync. Only rows that
+ * are certainly the defaults are renamed: those created together by the
+ * first-launch seed (same creation time) with the default icon and type, one
+ * match per default. References (transactions, recurring, budgets) follow.
+ */
+export async function assignFixedIds(tx: Tx) {
+  // References are checked at commit, after both the row and its users moved
+  await tx.run(sql`PRAGMA defer_foreign_keys = ON`);
+
+  const cats = await tx.select().from(categories).all();
+  const taken = new Set(cats.map((c) => c.id));
+  const seedTime = Math.min(...cats.map((c) => c.createdAt.getTime()));
+  const renames: [string, string][] = [];
+  for (const d of DEFAULT_CATEGORIES) {
+    const target = defaultCategoryId(d.key);
+    const matches = cats.filter(
+      (c) => c.createdAt.getTime() === seedTime && c.type === d.type && c.icon === d.icon,
+    );
+    if (matches.length === 1 && !taken.has(target)) renames.push([matches[0].id, target]);
+  }
+  const savings = cats.filter(
+    (c) => c.type === 'expense' && c.spendingGroup === 'save' && c.icon === SAVINGS_CATEGORY.icon,
+  );
+  if (savings.length === 1 && !taken.has(SAVINGS_CATEGORY_ID)) {
+    renames.push([savings[0].id, SAVINGS_CATEGORY_ID]);
+  }
+  for (const [from, to] of renames) {
+    if (from === to) continue;
+    await tx.update(categories).set({ id: to }).where(eq(categories.id, from)).run();
+    await tx
+      .update(transactions)
+      .set({ categoryId: to })
+      .where(eq(transactions.categoryId, from))
+      .run();
+    await tx.update(recurring).set({ categoryId: to }).where(eq(recurring.categoryId, from)).run();
+    await tx.update(budgets).set({ categoryId: to }).where(eq(budgets.categoryId, from)).run();
+  }
+
+  const accs = await tx.select().from(accounts).all();
+  if (accs.length === 0 || accs.some((a) => a.id === CASH_ACCOUNT_ID)) return;
+  const firstTime = Math.min(...accs.map((a) => a.createdAt.getTime()));
+  const cash = accs.filter((a) => a.createdAt.getTime() === firstTime && a.icon === 'cash');
+  if (cash.length !== 1) return;
+  const from = cash[0].id;
+  const to = CASH_ACCOUNT_ID;
+  await tx.update(accounts).set({ id: to }).where(eq(accounts.id, from)).run();
+  await tx
+    .update(transactions)
+    .set({ accountId: to })
+    .where(eq(transactions.accountId, from))
+    .run();
+  await tx
+    .update(transactions)
+    .set({ toAccountId: to })
+    .where(eq(transactions.toAccountId, from))
+    .run();
+  await tx.update(recurring).set({ accountId: to }).where(eq(recurring.accountId, from)).run();
+  await tx.update(recurring).set({ toAccountId: to }).where(eq(recurring.toAccountId, from)).run();
 }

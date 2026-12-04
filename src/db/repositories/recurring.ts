@@ -2,6 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 
 import { createId } from '@/lib/id';
+import { occurrenceId } from '@/lib/sync-ids';
 import { countFrom, dueOccurrences, type Frequency } from '@/lib/recurrence';
 
 import { accounts, categories, recurring, transactions, type Recurring } from '../schema';
@@ -136,7 +137,9 @@ export function createRecurringRepo(db: AppDatabase) {
               .insert(transactions)
               .values(
                 due.slice(i, i + 100).map((date) => ({
-                  id: createId(),
+                  // Same id on every device: the occurrence is logged once even
+                  // if two devices log it before syncing
+                  id: occurrenceId(item.id, date),
                   type: item.type,
                   amount: item.amount,
                   accountId: item.accountId,
@@ -150,6 +153,7 @@ export function createRecurringRepo(db: AppDatabase) {
                   updatedAt: now,
                 })),
               )
+              .onConflictDoNothing()
               .run();
           }
           await tx

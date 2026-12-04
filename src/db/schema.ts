@@ -1,4 +1,14 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+/**
+ * Last change of a row, for sync. Kept up to date by SQLite triggers
+ * (migration 0006): writes don't need to set it.
+ */
+const updatedAt = () =>
+  integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`0`);
 
 export const accounts = sqliteTable('accounts', {
   id: text('id').primaryKey(),
@@ -10,6 +20,7 @@ export const accounts = sqliteTable('accounts', {
   sortOrder: integer('sort_order').notNull().default(0),
   archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: updatedAt(),
 });
 
 export const categories = sqliteTable('categories', {
@@ -26,6 +37,7 @@ export const categories = sqliteTable('categories', {
   sortOrder: integer('sort_order').notNull().default(0),
   archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: updatedAt(),
 });
 
 /**
@@ -95,6 +107,7 @@ export const budgets = sqliteTable(
     /** Month it belongs to ('YYYY-MM', start of the accounting month). */
     month: text('month').notNull().default(''),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: updatedAt(),
   },
   (t) => [index('budgets_month_idx').on(t.month)],
 );
@@ -107,13 +120,30 @@ export const budgets = sqliteTable(
 export const budgetMonths = sqliteTable('budget_months', {
   month: text('month').primaryKey(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: updatedAt(),
 });
 
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   /** Value serialized as JSON. */
   value: text('value').notNull(),
+  updatedAt: updatedAt(),
 });
+
+/**
+ * Rows deleted on this device, for sync: other devices must delete them too,
+ * and a deleted row never comes back. Written by SQLite triggers (migration
+ * 0006) on every delete; re-inserting the same id removes its tombstone.
+ */
+export const syncTombstones = sqliteTable(
+  'sync_tombstones',
+  {
+    tableName: text('table_name').notNull(),
+    rowId: text('row_id').notNull(),
+    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tableName, t.rowId] })],
+);
 
 export type Account = typeof accounts.$inferSelect;
 export type Category = typeof categories.$inferSelect;

@@ -125,6 +125,27 @@ categories start in Needs. Turning groups on adds an "Investments" expense categ
 (reusing one with the same name if it exists). Savings also include what was not spent in the
 period (income − expenses, when positive).
 
+## Sync bookkeeping
+
+Groundwork for syncing devices (see the roadmap); it changes nothing visible.
+
+- **`updated_at`** on every table (`transactions` and `recurring` already had it): last change of
+  the row, kept by SQLite triggers (migration `0006_sync_triggers`). On insert it is set when left
+  at 0; on update when the statement doesn't set it itself, so a future sync engine can write the
+  remote value.
+- **`sync_tombstones`** (`table_name`, `row_id`, `deleted_at`): every delete leaves a tombstone,
+  written by triggers; inserting the same id again removes it. Restore and reset clear the table.
+- **Fixed ids**, the same on every device (`src/lib/sync-ids.ts`):
+  - default categories `cat:<key>` (e.g. `cat:food`), the Investments category `cat:investments`,
+    the Cash account `acc:cash`;
+  - budgets `budget:<YYYY-MM>:<category id | all>`;
+  - recurring occurrences `<rule id>@<YYYY-MM-DD>`, inserted with "do nothing" on conflict, so an
+    occurrence logged by two devices is one row.
+
+  Existing installs get them from seed v4, which renames only the rows created by the first-launch
+  seed (same creation time, default icon and type, one match each) and moves every reference;
+  restoring an older backup does the same.
+
 ## Main queries
 
 - **Spending by category in a period** (donut): sum of `amount` for `expense` grouped by

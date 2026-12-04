@@ -59,7 +59,9 @@ describe('seedDatabase', () => {
     await repos.settings.set('seedVersion', 1);
 
     expect(await seedDatabase(db, { language: 'it', currency: 'EUR' })).toBe(true);
-    expect((await repos.categories.getById(food.id))?.color).toBe(DEFAULT_CATEGORIES[0].color);
+    // v4 gives the default Food its fixed id
+    expect(await repos.categories.getById(food.id)).toBeUndefined();
+    expect((await repos.categories.getById('cat:food'))?.color).toBe(DEFAULT_CATEGORIES[0].color);
     expect((await repos.categories.getById(custom.id))?.color).toBe('#123456');
     // does not insert the default data again
     expect(await repos.categories.list()).toHaveLength(2);

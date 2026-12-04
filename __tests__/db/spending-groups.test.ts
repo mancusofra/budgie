@@ -35,19 +35,22 @@ describe('spending groups: data model', () => {
     const { db, repos, close } = createTestDb();
     const make = (name: string, icon: string, type: 'expense' | 'income' = 'expense') =>
       repos.categories.create({ name, type, icon, color: '#123456' });
-    const food = await make('Spesa', 'food-apple');
-    const fun = await make('Giochi', 'gamepad-variant');
-    const mine = await make('Mia', 'star');
-    const salary = await make('Stipendio', 'cash', 'income');
+    await make('Spesa', 'food-apple');
+    await make('Giochi', 'gamepad-variant');
+    await make('Mia', 'star');
+    await make('Stipendio', 'cash', 'income');
     // Simulate categories created before the column existed
     await db.run(sql`UPDATE categories SET spending_group = NULL`);
     await repos.settings.set('seedVersion', 2);
 
     expect(await seedDatabase(db, opts)).toBe(true);
-    expect((await repos.categories.getById(food.id))?.spendingGroup).toBe('need');
-    expect((await repos.categories.getById(fun.id))?.spendingGroup).toBe('want');
-    expect((await repos.categories.getById(mine.id))?.spendingGroup).toBe('need');
-    expect((await repos.categories.getById(salary.id))?.spendingGroup).toBeNull();
+    // v4 may also give the defaults their fixed ids: look them up by name
+    const all = await repos.categories.list({ includeArchived: true });
+    const group = (name: string) => all.find((c) => c.name === name)?.spendingGroup;
+    expect(group('Spesa')).toBe('need');
+    expect(group('Giochi')).toBe('want');
+    expect(group('Mia')).toBe('need');
+    expect(group('Stipendio')).toBeNull();
     expect(await repos.settings.get('seedVersion')).toBe(SEED_VERSION);
     close();
   });
