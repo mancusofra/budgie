@@ -11,6 +11,8 @@ type UIState = {
    * slice). `at` tells repeated requests for the same category apart.
    */
   openCategory?: { id: string; at: number };
+  /** Bumped by the "/" shortcut: the Transactions screen opens and focuses its search. */
+  searchRequest: number;
   /** Layout editing in progress (Stats): the tab bar is hidden. */
   editingLayout: boolean;
   /** Spending groups on (mirrors the setting, read by every category icon). */
@@ -23,6 +25,7 @@ type UIState = {
   resetPeriod: () => void;
   setAccountFilter: (id: string) => void;
   setOpenCategory: (id: string) => void;
+  requestSearch: () => void;
   setEditingLayout: (editing: boolean) => void;
   setGroupsEnabled: (enabled: boolean) => void;
   setColorScheme: (scheme: 'light' | 'dark' | null) => void;
@@ -32,6 +35,7 @@ export const useUIStore = create<UIState>()((set) => ({
   period: { kind: 'month', anchor: new Date() },
   accountFilter: 'all',
   openCategory: undefined,
+  searchRequest: 0,
   editingLayout: false,
   groupsEnabled: false,
   colorScheme: null,
@@ -44,6 +48,7 @@ export const useUIStore = create<UIState>()((set) => ({
     })),
   setAccountFilter: (accountFilter) => set({ accountFilter }),
   setOpenCategory: (id) => set({ openCategory: { id, at: Date.now() } }),
+  requestSearch: () => set((s) => ({ searchRequest: s.searchRequest + 1 })),
   setEditingLayout: (editingLayout) => set({ editingLayout }),
   setGroupsEnabled: (groupsEnabled) => set({ groupsEnabled }),
   setColorScheme: (colorScheme) => set({ colorScheme }),

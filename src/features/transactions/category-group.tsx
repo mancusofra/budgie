@@ -1,6 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { format } from 'date-fns';
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -18,6 +17,7 @@ import type { PeriodRange } from '@/lib/period';
 import { AnimationMs, Spacing, TabularNums } from '@/theme';
 
 import { useDeleteTransaction, useTransactionList } from './hooks';
+import { useOpenTransaction } from './open-transaction';
 
 type Props = {
   category: Category;
@@ -101,6 +101,7 @@ function CategoryTransactions({
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const deleteTransaction = useDeleteTransaction();
+  const { open, selectedId } = useOpenTransaction();
   const [limit, setLimit] = useState(PAGE);
   const rows = useTransactionList({
     ...range,
@@ -115,11 +116,19 @@ function CategoryTransactions({
       {rows.map(({ transaction: tx }) => (
         <SwipeToDelete key={tx.id} onDelete={() => deleteTransaction(tx)}>
           <Pressable
-            onPress={() => router.push({ pathname: '/transaction/[id]', params: { id: tx.id } })}
+            onPress={() => open(tx.id)}
             accessibilityRole="button"
+            accessibilityState={selectedId === tx.id ? { selected: true } : undefined}
             style={({ pressed }) => [
               styles.item,
-              { backgroundColor: pressed ? theme.surface : theme.background },
+              {
+                backgroundColor:
+                  selectedId === tx.id
+                    ? theme.backgroundSelected
+                    : pressed
+                      ? theme.surface
+                      : theme.background,
+              },
             ]}>
             <View style={[styles.dot, { backgroundColor: category.color }]} />
             <View style={styles.itemTexts}>

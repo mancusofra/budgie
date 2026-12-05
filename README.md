@@ -16,7 +16,7 @@
   <img src="docs/screenshots/settings.png" width="190" alt="Settings" />
 </p>
 
-> **Status: beta (0.4.1).** Budgie is being tested on iOS and Android and is not in the app stores
+> **Status: beta (0.5.0).** Budgie is being tested on iOS and Android and is not in the app stores
 > yet. The **web version** runs in any modern browser and can be installed as an app:
 > **[mancusofra.github.io/budgie](https://mancusofra.github.io/budgie/)**.
 
@@ -39,7 +39,8 @@
 - **Your data stays yours**: everything is stored on the device. JSON backup and restore, CSV or
   JSON export by date range, biometric lock.
 - **Web version (PWA)**: the same app in the browser, installable on the home screen and usable
-  offline; a sidebar layout on wide screens.
+  offline. On a computer: sidebar, two-column Home and Transactions (list + details), wide entry
+  window with the categories beside the keypad, and keyboard shortcuts (press `?` for the list).
 - **Optional sync** between the app, the web app and the browser through **your own** Cloudflare
   server (see [server/README.md](server/README.md)): no account, end-to-end encrypted, paired with
   a QR code. Off by default; without it each copy keeps its own data.

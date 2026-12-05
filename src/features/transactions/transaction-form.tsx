@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,6 +17,9 @@ import type { Category, Frequency } from '@/db/schema';
 import { useAccounts } from '@/features/accounts/hooks';
 import { useCategories } from '@/features/categories/hooks';
 import { REPEAT_OPTIONS, repeatLabel } from '@/features/recurring/hooks';
+import { Kbd } from '@/features/web/kbd';
+import { isTyping, usePhysicalKeypad } from '@/features/web/keyboard';
+import { useWideWeb } from '@/features/web/web-frames';
 import { useCurrency } from '@/features/settings/hooks';
 import { useTheme } from '@/hooks/use-theme';
 import { decimalSeparator, deviceLocale } from '@/i18n';
@@ -85,6 +88,9 @@ export function TransactionForm({ type, initial, onSubmit, onDelete, recurringId
   const [choosingCategory, setChoosingCategory] = useState(false);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  // Wide web: the categories are always beside the keypad, arrows move a highlight
+  const wide = useWideWeb();
+  const [focusIndex, setFocusIndex] = useState(-1);
 
   const account =
     accounts.find((a) => a.id === accountId) ??
@@ -146,7 +152,8 @@ export function TransactionForm({ type, initial, onSubmit, onDelete, recurringId
       return;
     }
     if (!target) {
-      setChoosingCategory(true);
+      if (wide) setFocusIndex((i) => Math.max(i, 0));
+      else setChoosingCategory(true);
       return;
     }
     if (!account || saving) return;
@@ -162,6 +169,62 @@ export function TransactionForm({ type, initial, onSubmit, onDelete, recurringId
       setSaving(false);
     }
   };
+
+  // Computer keyboard: digits and operators type the amount, Enter saves
+  // (in the highlighted category, if any)
+  usePhysicalKeypad(onKey, () => {
+    const highlighted = wide ? categories[focusIndex] : undefined;
+    if (highlighted) pickCategory(highlighted);
+    else save();
+  });
+  // Arrows move through the categories (4 per row)
+  useEffect(() => {
+    if (!wide || typeof document === 'undefined') return;
+    const step: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ArrowUp: -4,
+      ArrowDown: 4,
+    };
+    const onArrow = (e: KeyboardEvent) => {
+      if (!(e.key in step) || isTyping(e.target) || categories.length === 0) return;
+      e.preventDefault();
+      setFocusIndex((i) =>
+        i < 0 ? 0 : Math.min(Math.max(i + step[e.key], 0), categories.length - 1),
+      );
+    };
+    document.addEventListener('keydown', onArrow);
+    return () => document.removeEventListener('keydown', onArrow);
+  }, [wide, categories.length]);
+
+  const categoryGrid = (
+    <ScrollView contentContainerStyle={styles.grid}>
+      {categories.map((c, i) => {
+        const highlighted = wide && (i === focusIndex || (focusIndex < 0 && c.id === categoryId));
+        return (
+          <Pressable
+            key={c.id}
+            accessibilityRole="button"
+            accessibilityState={wide ? { selected: c.id === categoryId } : undefined}
+            onPress={() => pickCategory(c)}
+            style={({ pressed }) => [styles.gridItem, pressed && { opacity: 0.6 }]}>
+            <View style={wide && [styles.ring, highlighted && { borderColor: theme.text }]}>
+              <CategoryIcon
+                icon={c.icon}
+                color={c.color}
+                size={wide ? 48 : 52}
+                filled
+                group={c.spendingGroup}
+              />
+            </View>
+            <Text variant="caption" numberOfLines={1}>
+              {c.name}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
@@ -204,137 +267,137 @@ export function TransactionForm({ type, initial, onSubmit, onDelete, recurringId
         </View>
       </View>
 
-      {/* Amount */}
-      <View style={styles.display}>
-        <Text
-          testID="amount-display"
-          style={[styles.amount, { color }]}
-          numberOfLines={1}
-          adjustsFontSizeToFit>
-          {expr ? expr.replaceAll(',', decimalSeparator) : money(0)}
-        </Text>
-        {hasOperator(expr) && amount !== null && (
-          <Text color="textSecondary">= {money(amount)}</Text>
-        )}
-        {error && <Text style={{ color: theme.expense }}>{error}</Text>}
-      </View>
-
-      {choosingCategory ? (
-        <ScrollView contentContainerStyle={styles.grid}>
-          {categories.map((c) => (
-            <Pressable
-              key={c.id}
-              accessibilityRole="button"
-              onPress={() => pickCategory(c)}
-              style={({ pressed }) => [styles.gridItem, pressed && { opacity: 0.6 }]}>
-              <CategoryIcon
-                icon={c.icon}
-                color={c.color}
-                size={52}
-                filled
-                group={c.spendingGroup}
-              />
-              <Text variant="caption" numberOfLines={1}>
-                {c.name}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      ) : (
-        <View style={styles.form}>
-          <View style={styles.noteRow}>
-            <NoteField
-              value={note}
-              onChangeText={setNote}
-              placeholder={t('transaction.note')}
-              onFocus={() => setWritingNote(true)}
-              onBlur={() => setWritingNote(false)}
-              style={styles.flex}
-            />
-            {/* While typing the note, leave room for the "Done" button */}
-            {!editing && !writingNote && (
-              <Pressable
-                onPress={cycleRepeat}
-                accessibilityRole="button"
-                accessibilityLabel={t('recurring.repeat')}
-                accessibilityValue={{
-                  text: repeat
-                    ? repeatLabel(t, repeat.frequency, repeat.interval)
-                    : t('recurring.never'),
-                }}>
-                <Surface interactive tint={repeat ? color : undefined} style={styles.repeat}>
-                  <MaterialCommunityIcons
-                    name={repeat ? 'repeat' : 'repeat-off'}
-                    size={18}
-                    color={repeat ? color : theme.textSecondary}
-                  />
-                  <Text
-                    variant="caption"
-                    style={[styles.chipLabel, { color: repeat ? color : theme.textSecondary }]}>
-                    {repeat
-                      ? repeatLabel(t, repeat.frequency, repeat.interval)
-                      : t('recurring.repeat')}
-                  </Text>
-                </Surface>
-              </Pressable>
+      <View style={wide ? styles.wideBody : styles.column}>
+        <View style={styles.column}>
+          {/* Amount */}
+          <View style={styles.display}>
+            <Text
+              testID="amount-display"
+              style={[styles.amount, { color }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit>
+              {expr ? expr.replaceAll(',', decimalSeparator) : money(0)}
+            </Text>
+            {hasOperator(expr) && amount !== null && (
+              <Text color="textSecondary">= {money(amount)}</Text>
             )}
+            {error && <Text style={{ color: theme.expense }}>{error}</Text>}
           </View>
-          {editing && recurringId && (
-            <Pressable
-              onPress={() =>
-                router.push({ pathname: '/recurring/[id]', params: { id: recurringId } })
-              }
-              accessibilityRole="link"
-              style={({ pressed }) => [styles.recurringInfo, pressed && { opacity: 0.6 }]}>
-              <MaterialCommunityIcons name="repeat" size={16} color={theme.textSecondary} />
-              <Text variant="caption" color="textSecondary">
-                {t('recurring.partOf')}
-              </Text>
-              <Text variant="caption" style={[styles.chipLabel, { color: theme.primary }]}>
-                {t('recurring.manage')}
-              </Text>
-            </Pressable>
-          )}
-          <DateChips value={date} onChange={setDate} color={color} />
 
-          <Keypad onKey={onKey} labels={keyLabels} decimalSeparator={decimalSeparator} />
-
-          {category ? (
-            <View style={styles.footer}>
-              <Pressable
-                onPress={() => setChoosingCategory(true)}
-                style={styles.selected}
-                accessibilityRole="button">
-                <CategoryIcon
-                  icon={category.icon}
-                  color={category.color}
-                  size={40}
-                  filled
-                  group={category.spendingGroup}
-                />
-                <Text numberOfLines={1} style={styles.selectedName}>
-                  {category.name}
-                </Text>
-              </Pressable>
-              <Button
-                title={t('common.save')}
-                color={type}
-                filled
-                onPress={() => save()}
-                disabled={saving}
-                style={styles.flex}
-              />
-            </View>
+          {choosingCategory && !wide ? (
+            categoryGrid
           ) : (
-            <Button
-              title={t('transaction.chooseCategory')}
-              color={type}
-              filled
-              onPress={() => save()}
-            />
+            <View style={styles.form}>
+              <View style={styles.noteRow}>
+                <NoteField
+                  value={note}
+                  onChangeText={setNote}
+                  placeholder={t('transaction.note')}
+                  onFocus={() => setWritingNote(true)}
+                  onBlur={() => setWritingNote(false)}
+                  style={styles.flex}
+                />
+                {/* While typing the note, leave room for the "Done" button */}
+                {!editing && !writingNote && (
+                  <Pressable
+                    onPress={cycleRepeat}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('recurring.repeat')}
+                    accessibilityValue={{
+                      text: repeat
+                        ? repeatLabel(t, repeat.frequency, repeat.interval)
+                        : t('recurring.never'),
+                    }}>
+                    <Surface interactive tint={repeat ? color : undefined} style={styles.repeat}>
+                      <MaterialCommunityIcons
+                        name={repeat ? 'repeat' : 'repeat-off'}
+                        size={18}
+                        color={repeat ? color : theme.textSecondary}
+                      />
+                      <Text
+                        variant="caption"
+                        style={[styles.chipLabel, { color: repeat ? color : theme.textSecondary }]}>
+                        {repeat
+                          ? repeatLabel(t, repeat.frequency, repeat.interval)
+                          : t('recurring.repeat')}
+                      </Text>
+                    </Surface>
+                  </Pressable>
+                )}
+              </View>
+              {editing && recurringId && (
+                <Pressable
+                  onPress={() =>
+                    router.push({ pathname: '/recurring/[id]', params: { id: recurringId } })
+                  }
+                  accessibilityRole="link"
+                  style={({ pressed }) => [styles.recurringInfo, pressed && { opacity: 0.6 }]}>
+                  <MaterialCommunityIcons name="repeat" size={16} color={theme.textSecondary} />
+                  <Text variant="caption" color="textSecondary">
+                    {t('recurring.partOf')}
+                  </Text>
+                  <Text variant="caption" style={[styles.chipLabel, { color: theme.primary }]}>
+                    {t('recurring.manage')}
+                  </Text>
+                </Pressable>
+              )}
+              <DateChips value={date} onChange={setDate} color={color} />
+
+              <Keypad onKey={onKey} labels={keyLabels} decimalSeparator={decimalSeparator} />
+
+              {category ? (
+                <View style={styles.footer}>
+                  <Pressable
+                    onPress={() => setChoosingCategory(true)}
+                    style={styles.selected}
+                    accessibilityRole="button">
+                    <CategoryIcon
+                      icon={category.icon}
+                      color={category.color}
+                      size={40}
+                      filled
+                      group={category.spendingGroup}
+                    />
+                    <Text numberOfLines={1} style={styles.selectedName}>
+                      {category.name}
+                    </Text>
+                  </Pressable>
+                  <Button
+                    title={t('common.save')}
+                    color={type}
+                    filled
+                    onPress={() => save()}
+                    disabled={saving}
+                    style={styles.flex}
+                  />
+                </View>
+              ) : (
+                <Button
+                  title={wide ? t('web.pickCategoryBeside') : t('transaction.chooseCategory')}
+                  color={type}
+                  filled={!wide}
+                  onPress={() => save()}
+                />
+              )}
+            </View>
           )}
         </View>
-      )}
+        {wide && (
+          <View style={styles.wideRight}>
+            <View style={styles.gridHeader}>
+              <Text variant="overline" color="textSecondary">
+                {t('web.category')}
+              </Text>
+              <View style={styles.hint}>
+                <Kbd>←</Kbd>
+                <Kbd>→</Kbd>
+                <Kbd>{t('web.enterKey')}</Kbd>
+              </View>
+            </View>
+            {categoryGrid}
+          </View>
+        )}
+      </View>
     </SafeAreaView>
   );
 }
@@ -344,6 +407,13 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   display: { alignItems: 'flex-end', minHeight: 96, justifyContent: 'center' },
+  column: { flex: 1, gap: Spacing.three },
+  // Wide web: keypad on the left, categories on the right
+  wideBody: { flex: 1, flexDirection: 'row', gap: Spacing.four },
+  wideRight: { flex: 1, gap: Spacing.three },
+  gridHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  hint: { flexDirection: 'row', gap: Spacing.one },
+  ring: { borderWidth: 2, borderColor: 'transparent', borderRadius: 999, padding: 2 },
   amount: { fontSize: 52, lineHeight: 60, fontWeight: '600', letterSpacing: -1 },
   form: { flex: 1, justifyContent: 'flex-end', gap: Spacing.three },
   noteRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },

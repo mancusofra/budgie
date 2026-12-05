@@ -16,6 +16,47 @@ export type Release = {
  */
 export const CHANGELOG: Release[] = [
   {
+    version: '0.5.0',
+    date: '2026-12-05',
+    changes: [
+      {
+        kind: 'new',
+        it: 'Versione web su computer: Home a due colonne con totali, ultime transazioni, budget e crediti accanto alla ciambella',
+        en: 'Web version on a computer: two-column Home with totals, latest transactions, budgets and debts beside the donut',
+      },
+      {
+        kind: 'new',
+        it: 'Barra laterale con «Nuova spesa», Crediti e debiti, stato della sincronizzazione e avviso di aggiornamento',
+        en: 'Sidebar with "New expense", Debts, sync status and the update notice',
+      },
+      {
+        kind: 'new',
+        it: 'Transazioni su computer: ricerca sempre visibile, filtri per tipo e conto, dettagli accanto alla lista',
+        en: 'Transactions on a computer: search always visible, filters by type and account, details beside the list',
+      },
+      {
+        kind: 'new',
+        it: "Finestra Spesa/Entrata larga con le categorie accanto al tastierino; l'importo si scrive con la tastiera e Invio salva",
+        en: 'Wide expense/income window with the categories beside the keypad; type the amount on the keyboard, Enter saves',
+      },
+      {
+        kind: 'new',
+        it: "Scorciatoie da tastiera: N spesa, E entrata, T trasferimento, / cerca, frecce per il periodo, 1–5 per le sezioni, ? per l'elenco",
+        en: 'Keyboard shortcuts: N expense, E income, T transfer, / search, arrows for the period, 1–5 for sections, ? for the list',
+      },
+      {
+        kind: 'new',
+        it: 'Statistiche: nuova card Risparmio con la parte delle entrate che resta dopo le spese; su computer le card stanno affiancate',
+        en: 'Stats: new Saved card with the share of income left after expenses; on a computer the cards sit side by side',
+      },
+      {
+        kind: 'new',
+        it: 'App web sul telefono: avviso di aggiornamento in alto, niente selezione del testo sui pulsanti né "tira per ricaricare", barra di stato del colore del tema',
+        en: 'Web app on the phone: update notice at the top, no text selection on buttons or pull-to-refresh, status bar in the theme color',
+      },
+    ],
+  },
+  {
     version: '0.4.1',
     date: '2026-12-04',
     changes: [

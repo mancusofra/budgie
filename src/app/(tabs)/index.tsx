@@ -23,6 +23,9 @@ import { Screen } from '@/components/ui/screen';
 import { Text } from '@/components/ui/text';
 import type { Category } from '@/db/schema';
 import { DebtsChip } from '@/features/debts/debts-chip';
+import { HomeSidePanel } from '@/features/web/home-panel';
+import { Kbd } from '@/features/web/kbd';
+import { useWebLayout } from '@/features/web/web-frames';
 import { useAccountScope } from '@/features/accounts/hooks';
 import { useCategories } from '@/features/categories/hooks';
 import {
@@ -67,6 +70,8 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const { scope, currency } = useAccountScope();
   const shift = useUIStore((s) => s.shiftPeriod);
+  // Wide web: donut on the left, totals, latest transactions and budgets on the right
+  const { twoColumns } = useWebLayout();
 
   const { period, range } = useSelectedPeriod();
   // Groups ring (Settings → Spending groups → Show on Home)
@@ -249,132 +254,171 @@ export default function HomeScreen() {
     );
   };
 
+  const ring = (
+    <GestureDetector gesture={swipe}>
+      <View
+        // Invisible until the real space is known (no initial jumps)
+        style={[styles.ring, !measured && styles.hidden]}
+        collapsable={false}
+        onLayout={(e) => {
+          const { width: w, height: h } = e.nativeEvent.layout;
+          if (w !== area.width || h !== area.height) setArea({ width: w, height: h });
+        }}>
+        <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+          {lines.map((l) => (
+            <Line
+              key={l.key}
+              x1={l.from.x}
+              y1={l.from.y}
+              x2={l.to.x}
+              y2={l.to.y}
+              stroke={l.color}
+              strokeOpacity={0.35}
+              strokeWidth={1}
+              strokeLinecap="round"
+            />
+          ))}
+        </Svg>
+
+        {ringOn && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: geometry.center.x - geometry.donutSize / 2,
+              top: geometry.center.y - geometry.donutSize / 2,
+              width: geometry.donutSize,
+              height: geometry.donutSize,
+            }}>
+            <GroupsRing size={geometry.donutSize} summary={groupsSummary} shares={shares} />
+          </View>
+        )}
+
+        <Pressable
+          ref={donutRef}
+          onPress={onDonutPress}
+          accessibilityRole="button"
+          accessibilityLabel={centerA11y}
+          style={{
+            position: 'absolute',
+            left: geometry.center.x - donutSize / 2,
+            top: geometry.center.y - donutSize / 2,
+          }}>
+          <DonutChart
+            segments={segments}
+            size={donutSize}
+            thickness={donutThickness}
+            trackColor={theme.surface}>
+            {mode === 'groups' ? (
+              <GroupsCenter summary={groupsSummary} />
+            ) : (
+              <>
+                <Text variant="overline" color="textSecondary">
+                  {centerLabel}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={[
+                    styles.centerAmount,
+                    {
+                      color:
+                        mode === 'expense'
+                          ? theme.expense
+                          : mode === 'income'
+                            ? theme.income
+                            : theme.text,
+                    },
+                  ]}>
+                  {money(centerAmount)}
+                </Text>
+                {mode === 'balance' && (
+                  <View style={styles.centerTotals}>
+                    <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                      <Text variant="caption" style={{ color: theme.expense }}>
+                        ↓{' '}
+                      </Text>
+                      {money(totals.expense)}
+                    </Text>
+                    <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                      <Text variant="caption" style={{ color: theme.income }}>
+                        ↑{' '}
+                      </Text>
+                      {money(totals.income)}
+                    </Text>
+                  </View>
+                )}
+              </>
+            )}
+          </DonutChart>
+        </Pressable>
+
+        {ringCategories.map(renderIcon)}
+      </View>
+    </GestureDetector>
+  );
+
+  const actions = (
+    <View style={styles.actions}>
+      <Button
+        title={t('home.addExpense')}
+        icon={<MaterialCommunityIcons name="minus" size={20} color={theme.expense} />}
+        color="expense"
+        style={styles.action}
+        onPress={() => openNew('expense')}
+      />
+      <Button
+        title={t('home.addIncome')}
+        icon={<MaterialCommunityIcons name="plus" size={20} color={theme.income} />}
+        color="income"
+        style={styles.action}
+        onPress={() => openNew('income')}
+      />
+    </View>
+  );
+
+  if (twoColumns) {
+    return (
+      <Screen>
+        <AccountBar>
+          <PeriodHeader inline />
+        </AccountBar>
+        <View style={styles.columns}>
+          <View style={styles.ringColumn}>
+            {ring}
+            {actions}
+            <View style={styles.hints}>
+              <Kbd>N</Kbd>
+              <Text variant="caption" color="textSecondary">
+                {t('home.addExpense')}
+              </Text>
+              <Kbd>E</Kbd>
+              <Text variant="caption" color="textSecondary">
+                {t('home.addIncome')}
+              </Text>
+              <Kbd>?</Kbd>
+              <Text variant="caption" color="textSecondary">
+                {t('web.shortcuts')}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.sideColumn}>
+            <HomeSidePanel />
+          </View>
+        </View>
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
       <View style={styles.top}>
         <AccountBar />
         <PeriodHeader />
       </View>
-
-      <GestureDetector gesture={swipe}>
-        <View
-          // Invisible until the real space is known (no initial jumps)
-          style={[styles.ring, !measured && styles.hidden]}
-          collapsable={false}
-          onLayout={(e) => {
-            const { width: w, height: h } = e.nativeEvent.layout;
-            if (w !== area.width || h !== area.height) setArea({ width: w, height: h });
-          }}>
-          <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
-            {lines.map((l) => (
-              <Line
-                key={l.key}
-                x1={l.from.x}
-                y1={l.from.y}
-                x2={l.to.x}
-                y2={l.to.y}
-                stroke={l.color}
-                strokeOpacity={0.35}
-                strokeWidth={1}
-                strokeLinecap="round"
-              />
-            ))}
-          </Svg>
-
-          {ringOn && (
-            <View
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                left: geometry.center.x - geometry.donutSize / 2,
-                top: geometry.center.y - geometry.donutSize / 2,
-                width: geometry.donutSize,
-                height: geometry.donutSize,
-              }}>
-              <GroupsRing size={geometry.donutSize} summary={groupsSummary} shares={shares} />
-            </View>
-          )}
-
-          <Pressable
-            ref={donutRef}
-            onPress={onDonutPress}
-            accessibilityRole="button"
-            accessibilityLabel={centerA11y}
-            style={{
-              position: 'absolute',
-              left: geometry.center.x - donutSize / 2,
-              top: geometry.center.y - donutSize / 2,
-            }}>
-            <DonutChart
-              segments={segments}
-              size={donutSize}
-              thickness={donutThickness}
-              trackColor={theme.surface}>
-              {mode === 'groups' ? (
-                <GroupsCenter summary={groupsSummary} />
-              ) : (
-                <>
-                  <Text variant="overline" color="textSecondary">
-                    {centerLabel}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    style={[
-                      styles.centerAmount,
-                      {
-                        color:
-                          mode === 'expense'
-                            ? theme.expense
-                            : mode === 'income'
-                              ? theme.income
-                              : theme.text,
-                      },
-                    ]}>
-                    {money(centerAmount)}
-                  </Text>
-                  {mode === 'balance' && (
-                    <View style={styles.centerTotals}>
-                      <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                        <Text variant="caption" style={{ color: theme.expense }}>
-                          ↓{' '}
-                        </Text>
-                        {money(totals.expense)}
-                      </Text>
-                      <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                        <Text variant="caption" style={{ color: theme.income }}>
-                          ↑{' '}
-                        </Text>
-                        {money(totals.income)}
-                      </Text>
-                    </View>
-                  )}
-                </>
-              )}
-            </DonutChart>
-          </Pressable>
-
-          {ringCategories.map(renderIcon)}
-        </View>
-      </GestureDetector>
-
+      {ring}
       <DebtsChip />
-      <View style={styles.actions}>
-        <Button
-          title={t('home.addExpense')}
-          icon={<MaterialCommunityIcons name="minus" size={20} color={theme.expense} />}
-          color="expense"
-          style={styles.action}
-          onPress={() => openNew('expense')}
-        />
-        <Button
-          title={t('home.addIncome')}
-          icon={<MaterialCommunityIcons name="plus" size={20} color={theme.income} />}
-          color="income"
-          style={styles.action}
-          onPress={() => openNew('income')}
-        />
-      </View>
+      {actions}
     </Screen>
   );
 }
@@ -387,5 +431,15 @@ const styles = StyleSheet.create({
   centerAmount: { fontSize: 30, lineHeight: 36, fontWeight: '600', letterSpacing: -0.5 },
   centerTotals: { flexDirection: 'row', gap: Spacing.three, marginTop: Spacing.one },
   actions: { flexDirection: 'row', gap: Spacing.three },
+  columns: { flex: 1, flexDirection: 'row', gap: Spacing.four, marginTop: Spacing.three },
+  ringColumn: { flex: 1.1, maxWidth: 620 },
+  sideColumn: { flex: 1, maxWidth: 520 },
+  hints: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+    marginTop: Spacing.three,
+  },
   action: { flex: 1 },
 });
