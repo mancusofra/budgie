@@ -29,7 +29,8 @@ const files = [];
 // Startup diagnostics: errors from the very first script, and a report on screen
 // if the app hasn't started after 12 s (no console on iPhone without a Mac).
 // A page from an older build whose scripts are gone (an update landed while it
-// loaded) reloads once by itself before showing the report.
+// loaded), or one still waiting for cross-origin isolation, reloads once by
+// itself before showing the report.
 const buildStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 const diagnostics = `(function () {
   var errors = [];
@@ -53,7 +54,9 @@ const diagnostics = `(function () {
   });
   setTimeout(function () {
     if (window.__budgieBoot === 'ready') return;
-    if (!window.__budgieBoot && retry()) return;
+    // Not started, or stuck before cross-origin isolation (the isolation reload
+    // raced with the service worker taking over): one more reload fixes it
+    if ((!window.__budgieBoot || !window.crossOriginIsolated) && retry()) return;
     var sw = navigator.serviceWorker;
     var info = [
       'Budgie non si è avviato / did not start',
