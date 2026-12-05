@@ -17,14 +17,30 @@ import { AnimationMs } from '@/theme';
 /** From this width the web layout uses a sidebar, dialogs and centered pages. */
 export const WIDE_BREAKPOINT = 768;
 
+/** From this width the sidebar shows its labels (below: icons only). */
+export const SIDEBAR_LABELS_BREAKPOINT = 1100;
+/** From this width Home and Transactions use two columns. */
+export const TWO_COLUMNS_BREAKPOINT = 1000;
+
 /** Web on a wide screen (computer, tablet in landscape). */
 export function useWideWeb(): boolean {
   const { width } = useWindowDimensions();
   return Platform.OS === 'web' && width >= WIDE_BREAKPOINT;
 }
 
+/** Wide web layout details: icon-only sidebar, room for two columns. */
+export function useWebLayout() {
+  const { width } = useWindowDimensions();
+  const wide = Platform.OS === 'web' && width >= WIDE_BREAKPOINT;
+  return {
+    wide,
+    rail: wide && width < SIDEBAR_LABELS_BREAKPOINT,
+    twoColumns: wide && width >= TWO_COLUMNS_BREAKPOINT,
+  };
+}
+
 /** Sheets and modals on a wide screen: a centered window over a dimmed page. */
-export function WebDialog({ children }: { children: ReactNode }) {
+export function WebDialog({ children, large }: { children: ReactNode; large?: boolean }) {
   const theme = useTheme();
   return (
     <Animated.View
@@ -39,7 +55,7 @@ export function WebDialog({ children }: { children: ReactNode }) {
       />
       <Animated.View
         entering={FadeInDown.duration(AnimationMs)}
-        style={[styles.dialog, { backgroundColor: theme.background }]}>
+        style={[styles.dialog, large && styles.large, { backgroundColor: theme.background }]}>
         {children}
       </Animated.View>
     </Animated.View>
@@ -91,6 +107,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     boxShadow: '0 12px 40px rgba(0,0,0,0.25)',
   },
+  // Expense/income: keypad and categories side by side
+  large: { maxWidth: 820, maxHeight: 640 },
   page: { flex: 1, alignItems: 'center' },
   fill: { flex: 1 },
   pageContent: { flex: 1, width: '100%', maxWidth: 720 },

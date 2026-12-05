@@ -1,6 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Surface } from '@/components/ui/surface';
@@ -8,17 +9,23 @@ import { Text } from '@/components/ui/text';
 import { useAccounts, useAccountScope } from '@/features/accounts/hooks';
 import { useTheme } from '@/hooks/use-theme';
 import { SyncBadge } from '@/features/sync/sync-badge';
+import { useWideWeb } from '@/features/web/web-frames';
 import { useUIStore } from '@/store/ui';
 import { Spacing } from '@/theme';
 
-/** Account filter ("All accounts ▾") and transfer button. */
-export function AccountBar() {
+/**
+ * Account filter ("All accounts ▾") and transfer button. `children` go in
+ * between (wide web: the period picker, so everything fits in one row).
+ */
+export function AccountBar({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const accounts = useAccounts();
   const accountFilter = useUIStore((s) => s.accountFilter);
   const current = accounts.find((a) => a.id === accountFilter);
   const { partial, currency } = useAccountScope();
+  // On a wide web screen the sync state is in the sidebar
+  const wideWeb = useWideWeb();
   // With accounts in different currencies "all" includes only those in the main currency
   const label =
     current?.name ?? (partial ? `${t('accounts.all')} · ${currency}` : t('accounts.all'));
@@ -41,8 +48,9 @@ export function AccountBar() {
           <MaterialCommunityIcons name="chevron-down" size={18} color={theme.textSecondary} />
         </Surface>
       </Pressable>
+      {children && <View style={styles.middle}>{children}</View>}
       <View style={styles.trailing}>
-        <SyncBadge />
+        {!wideWeb && <SyncBadge />}
         <Pressable
           onPress={() => router.push('/transfer/new')}
           accessibilityRole="button"
@@ -58,7 +66,13 @@ export function AccountBar() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+  },
+  middle: { flex: 1 },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',

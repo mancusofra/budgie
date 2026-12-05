@@ -21,6 +21,7 @@ import { useRecurringList } from '@/features/recurring/hooks';
 import { authenticate } from '@/features/settings/app-lock';
 import { useDataTransfer } from '@/features/settings/data-transfer';
 import { useInstall } from '@/features/web/pwa';
+import { useWideWeb } from '@/features/web/web-frames';
 import { syncAction } from '@/features/sync/actions';
 import { useSyncConfig } from '@/features/sync/hooks';
 import { deviceLabel } from '@/features/sync/sync-manager';
@@ -40,6 +41,7 @@ import { normalizeStatsLayout, showFirst } from '@/lib/stats-layout';
 import { Radius, Spacing } from '@/theme';
 
 export default function SettingsScreen() {
+  const wideWeb = useWideWeb();
   const { t } = useTranslation();
   const theme = useTheme();
   const settings = useSettings();
@@ -181,7 +183,13 @@ export default function SettingsScreen() {
   return (
     <Screen scrolls>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: Spacing.four + tabBarSpace }]}
+        // Wide web: a narrow column, so labels and values stay close together
+        style={wideWeb && styles.wideScroll}
+        contentContainerStyle={[
+          styles.content,
+          wideWeb && styles.wideContent,
+          { paddingBottom: Spacing.four + tabBarSpace },
+        ]}
         scrollIndicatorInsets={{ bottom: tabBarSpace }}>
         <Text variant="title">{t('settings.title')}</Text>
 
@@ -516,6 +524,13 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   content: { gap: Spacing.four },
+  wideScroll: { marginHorizontal: -Spacing.three },
+  wideContent: {
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.three,
+  },
   version: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -3,6 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { GlassView } from 'expo-glass-effect';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { usePhysicalKeypad } from '@/features/web/keyboard';
 import { useTheme } from '@/hooks/use-theme';
 import type { KeypadKey } from '@/lib/expression';
 import { Radius, Spacing } from '@/theme';
@@ -33,6 +34,8 @@ type Props = {
  */
 export function AmountPad({ onKey, onDone, labels, decimalSeparator = ',' }: Props) {
   const theme = useTheme();
+  // Web: digits and comma from the computer keyboard, Enter = done
+  usePhysicalKeypad(onKey, onDone, { operators: false });
   const check = <MaterialCommunityIcons name="check" size={28} color="#FFFFFF" />;
 
   return (

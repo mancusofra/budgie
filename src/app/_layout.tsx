@@ -12,6 +12,7 @@ import { OnboardingGate } from '@/features/onboarding/onboarding-gate';
 import { RecurringSync } from '@/features/recurring/recurring-sync';
 import { installWebAlert } from '@/features/web/alert-polyfill';
 import { UpdateBanner } from '@/features/web/pwa';
+import { WebShortcuts } from '@/features/web/shortcuts';
 import { WebStyles } from '@/features/web/web-styles';
 import { useWideWeb, WebDialog, WebPage, WebTransition } from '@/features/web/web-frames';
 import { AppLock } from '@/features/settings/app-lock';
@@ -21,6 +22,8 @@ import '@/i18n';
 
 /** Screens shown as sheets or modals: windows in the middle of the page on a wide web screen. */
 const DIALOGS = new Set<string>();
+/** Dialogs that get a larger window (keypad and categories side by side). */
+const LARGE_DIALOGS = new Set(['transaction/new', 'transaction/[id]']);
 
 type ScreenOptions = Exclude<
   NonNullable<ComponentProps<typeof Stack.Screen>['options']>,
@@ -53,7 +56,7 @@ export default function RootLayout() {
                 children
               ) : wideWeb ? (
                 DIALOGS.has(route.name) ? (
-                  <WebDialog>{children}</WebDialog>
+                  <WebDialog large={LARGE_DIALOGS.has(route.name)}>{children}</WebDialog>
                 ) : (
                   <WebPage>{children}</WebPage>
                 )
@@ -181,6 +184,7 @@ export default function RootLayout() {
           <SnackbarHost />
           {Platform.OS === 'web' && <UpdateBanner />}
           {Platform.OS === 'web' && <WebStyles />}
+          {Platform.OS === 'web' && <WebShortcuts />}
           <SettingsSync />
           <RecurringSync />
           <SyncManager />

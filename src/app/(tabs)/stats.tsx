@@ -21,17 +21,14 @@ import { useCategories } from '@/features/categories/hooks';
 import { GroupsCard } from '@/features/groups/groups-card';
 import { useGroupsSummary } from '@/features/groups/hooks';
 import { useCurrency, useSetSetting, useSettings } from '@/features/settings/hooks';
-import {
-  useBudgetProgress,
-  useExpenseSeries,
-  usePreviousExpense,
-  type BudgetProgress,
-} from '@/features/stats/hooks';
+import { useBudgetProgress, useExpenseSeries, usePreviousExpense } from '@/features/stats/hooks';
+import { BudgetRow } from '@/features/stats/budget-row';
 import {
   useCategoryStats,
   usePeriodTotals,
   useSelectedPeriod,
 } from '@/features/transactions/hooks';
+import { useWideWeb } from '@/features/web/web-frames';
 import { useTheme } from '@/hooks/use-theme';
 import { dateLocale, deviceLocale } from '@/i18n';
 import { formatMoney } from '@/lib/money';
@@ -46,6 +43,9 @@ import {
 } from '@/lib/stats-layout';
 import { useUIStore } from '@/store/ui';
 import { HiddenTabBarTouchArea, Radius, Spacing, TabularNums } from '@/theme';
+
+/** Wide web grid: these take the whole row, the others half. */
+const FULL_WIDTH = new Set<StatsSection>(['summary', 'chart']);
 
 export default function StatsScreen() {
   const { t, i18n } = useTranslation();
@@ -90,6 +90,7 @@ export default function StatsScreen() {
   const scrollY = useScrollOffset(scrollRef);
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const wideWeb = useWideWeb();
 
   const { period, range } = useSelectedPeriod();
   const { scope, currency: displayCurrency, mainScope } = useAccountScope();
@@ -134,6 +135,10 @@ export default function StatsScreen() {
   const { month, monthKey, progress } = useBudgetProgress(period, range, mainScope);
   const monthLabel = month.from ? format(month.from, 'LLLL yyyy', { locale }) : '';
 
+  // Share of the income left after expenses (only with income in the period)
+  const savings =
+    totals.income > 0 ? Math.round(((totals.income - totals.expense) / totals.income) * 100) : null;
+
   const tile = (label: string, value: number, color: string, footnote?: React.ReactNode) => (
     <Surface style={styles.tile}>
       <Text variant="overline" color="textSecondary">
@@ -170,6 +175,22 @@ export default function StatsScreen() {
           ),
         )}
         {tile(t('home.income'), totals.income, theme.income)}
+        {savings !== null && (
+          <Surface style={styles.tile}>
+            <Text variant="overline" color="textSecondary">
+              {t('stats.savings')}
+            </Text>
+            <Text
+              style={[styles.tileValue, { color: savings < 0 ? theme.expense : theme.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit>
+              {`${savings}%`}
+            </Text>
+            <Text variant="caption" color="textSecondary" numberOfLines={2}>
+              {t('stats.savingsHint')}
+            </Text>
+          </Surface>
+        )}
       </View>
     ),
     chart: (
@@ -281,6 +302,8 @@ export default function StatsScreen() {
   const visible = visibleSections(layout);
   const hiddenSections = layout.order.filter((id) => layout.hidden.includes(id));
   const stack = editing ? [...visible, ...hiddenSections] : visible;
+  // Wide web: cards side by side in your order (editing goes back to the single column)
+  const grid = wideWeb && !editing;
 
   const withVisibilityToggle = (id: StatsSection, node: ReactNode) => {
     const isHidden = layout.hidden.includes(id);
@@ -335,25 +358,35 @@ export default function StatsScreen() {
         showsVerticalScrollIndicator={false}>
         <PeriodHeader />
 
-        <ReorderableStack
-          items={stack.map((id) => ({ key: id, node: withVisibilityToggle(id, sections[id]) }))}
-          gap={Spacing.three}
-          scrollRef={scrollRef}
-          scrollY={scrollY}
-          autoScrollEdges={{
-            top: insets.top + 120,
-            bottom: windowHeight - Math.max(tabBarSpace, insets.bottom + 72) - 60,
-          }}
-          onDragStart={() => {
-            setDragging(true);
-            setEditing(true);
-          }}
-          onDragEnd={() => setDragging(false)}
-          dragImmediately={editing}
-          onReorder={(keys) =>
-            saveLayout(normalizeStatsLayout({ ...layout, order: keys as StatsSection[] }))
-          }
-        />
+        {grid ? (
+          <View style={styles.grid}>
+            {stack.map((id) => (
+              <View key={id} style={FULL_WIDTH.has(id) ? styles.full : styles.half}>
+                {sections[id]}
+              </View>
+            ))}
+          </View>
+        ) : (
+          <ReorderableStack
+            items={stack.map((id) => ({ key: id, node: withVisibilityToggle(id, sections[id]) }))}
+            gap={Spacing.three}
+            scrollRef={scrollRef}
+            scrollY={scrollY}
+            autoScrollEdges={{
+              top: insets.top + 120,
+              bottom: windowHeight - Math.max(tabBarSpace, insets.bottom + 72) - 60,
+            }}
+            onDragStart={() => {
+              setDragging(true);
+              setEditing(true);
+            }}
+            onDragEnd={() => setDragging(false)}
+            dragImmediately={editing}
+            onReorder={(keys) =>
+              saveLayout(normalizeStatsLayout({ ...layout, order: keys as StatsSection[] }))
+            }
+          />
+        )}
 
         {/* Everything hidden: with no cards there would be nothing to long-press */}
         {!editing && visible.length === 0 && (
@@ -411,85 +444,6 @@ export default function StatsScreen() {
   );
 }
 
-function BudgetRow({
-  budget,
-  money,
-  monthKey,
-}: {
-  budget: BudgetProgress;
-  money: (m: number) => string;
-  monthKey: string;
-}) {
-  const { t } = useTranslation();
-  const theme = useTheme();
-  const categories = useCategories('expense', { includeArchived: true });
-  const category = budget.categoryId
-    ? categories.find((c) => c.id === budget.categoryId)
-    : undefined;
-
-  const statusColor =
-    budget.level === 'over'
-      ? theme.expense
-      : budget.level === 'warning'
-        ? theme.warning
-        : theme.income;
-  const status =
-    budget.level === 'over'
-      ? {
-          icon: 'alert-octagon' as const,
-          text: t('stats.statusOver', { amount: money(-budget.remaining) }),
-        }
-      : budget.level === 'warning'
-        ? {
-            icon: 'alert' as const,
-            text: t('stats.statusWarning', { percent: Math.round(budget.ratio * 100) }),
-          }
-        : {
-            icon: 'check-circle-outline' as const,
-            text: t('stats.statusOk', { amount: money(budget.remaining) }),
-          };
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() =>
-        router.push({ pathname: '/budget/[id]', params: { id: budget.id, month: monthKey } })
-      }
-      style={({ pressed }) => [styles.budgetRow, pressed && { opacity: 0.6 }]}>
-      <View style={styles.rankTop}>
-        {category ? (
-          <CategoryIcon icon={category.icon} color={category.color} size={28} />
-        ) : (
-          <CategoryIcon icon="wallet-outline" color={theme.textSecondary} size={28} />
-        )}
-        <Text numberOfLines={1} style={[styles.flex, styles.rankName]}>
-          {category?.name ?? t('stats.globalBudget')}
-        </Text>
-        <Text variant="caption" color="textSecondary" style={TabularNums}>
-          {t('stats.spentOf', { spent: money(budget.spent), amount: money(budget.amount) })}
-        </Text>
-      </View>
-      <View style={[styles.track, { backgroundColor: theme.backgroundSelected }]}>
-        <View
-          style={[
-            styles.fill,
-            {
-              width: `${Math.min(Math.max(budget.ratio * 100, 1), 100)}%`,
-              backgroundColor: statusColor,
-            },
-          ]}
-        />
-      </View>
-      <View style={styles.change}>
-        <MaterialCommunityIcons name={status.icon} size={14} color={statusColor} />
-        <Text variant="caption" color="textSecondary">
-          {status.text}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   chartEmpty: { alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.four },
   chartEmptyText: { textAlign: 'center', alignSelf: 'stretch' },
@@ -523,4 +477,7 @@ const styles = StyleSheet.create({
   eyeButton: { position: 'absolute', top: Spacing.two, right: Spacing.two },
   eye: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
+  full: { width: '100%' },
+  half: { flexGrow: 1, flexBasis: '40%', minWidth: 300 },
 });

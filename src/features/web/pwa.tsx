@@ -1,8 +1,9 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { create } from 'zustand';
 
 import { Text } from '@/components/ui/text';
 import { Radius, Spacing } from '@/theme';
@@ -115,28 +116,49 @@ export function useServiceWorkerUpdate() {
     };
   }, []);
 
-  const apply = () => waiting && activate(waiting);
+  const apply = useCallback(() => {
+    if (waiting) activate(waiting);
+  }, [waiting]);
 
   return { available: waiting !== null, apply };
 }
 
-/** "New version available · Update", above the tab bar (web only). */
+/** The waiting update, shared with the sidebar (which shows it on wide screens). */
+export const useUpdateStore = create<{
+  available: boolean;
+  dismissed: boolean;
+  apply: () => void;
+  dismiss: () => void;
+}>((set) => ({
+  available: false,
+  dismissed: false,
+  apply: () => {},
+  dismiss: () => set({ dismissed: true }),
+}));
+
+/**
+ * "New version available · Update" (web only): at the top on narrow screens,
+ * where it covers neither the actions nor the tab bar; on wide ones the
+ * sidebar shows it instead.
+ */
 export function UpdateBanner() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const wide = useWideWeb();
   const { available, apply } = useServiceWorkerUpdate();
-  const [dismissed, setDismissed] = useState(false);
-  if (!available || dismissed) return null;
+  const dismissed = useUpdateStore((s) => s.dismissed);
+  const dismiss = useUpdateStore((s) => s.dismiss);
+  useEffect(() => {
+    useUpdateStore.setState({ available, apply });
+  }, [available, apply]);
+  if (!available || dismissed || wide) return null;
 
   return (
     <View
       pointerEvents="box-none"
       style={[
         styles.wrap,
-        wide
-          ? styles.wide
-          : { bottom: insets.bottom + 72, left: Spacing.three, right: Spacing.three },
+        { top: insets.top + Spacing.two, left: Spacing.three, right: Spacing.three },
       ]}>
       <View style={styles.banner} accessibilityRole="alert">
         <MaterialCommunityIcons name="update" size={20} color="#FFFFFF" />
@@ -147,7 +169,7 @@ export function UpdateBanner() {
           <Text style={styles.action}>{t('web.update')}</Text>
         </Pressable>
         <Pressable
-          onPress={() => setDismissed(true)}
+          onPress={dismiss}
           accessibilityRole="button"
           accessibilityLabel={t('web.later')}
           hitSlop={8}>
@@ -160,7 +182,6 @@ export function UpdateBanner() {
 
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', zIndex: 10 },
-  wide: { right: Spacing.four, bottom: Spacing.four, width: 380 },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',

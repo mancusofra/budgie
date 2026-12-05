@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { format, isToday, isYesterday } from 'date-fns';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, SectionList, StyleSheet, TextInput, View } from 'react-native';
 
@@ -14,6 +14,14 @@ import type { Category } from '@/db/schema';
 import { useAccounts, useAccountScope } from '@/features/accounts/hooks';
 import { useCategories } from '@/features/categories/hooks';
 import { CategoryGroup } from '@/features/transactions/category-group';
+import { TransactionDetail } from '@/features/transactions/transaction-detail';
+import { Kbd } from '@/features/web/kbd';
+import { useWebLayout } from '@/features/web/web-frames';
+import { DetailedTransactionRow, signedAmount } from '@/features/transactions/detailed-row';
+import {
+  TransactionSelectionProvider,
+  useOpenTransaction,
+} from '@/features/transactions/open-transaction';
 import {
   useCategoryStats,
   useDeleteTransaction,
@@ -30,6 +38,14 @@ import type { PeriodRange } from '@/lib/period';
 import { useUIStore } from '@/store/ui';
 import { Radius, Spacing, TabularNums } from '@/theme';
 
+type TypeFilter = 'all' | 'expense' | 'income' | 'transfer';
+const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
+  { value: 'all', label: 'web.filterAll' },
+  { value: 'expense', label: 'home.expenses' },
+  { value: 'income', label: 'home.income' },
+  { value: 'transfer', label: 'transfer.section' },
+];
+
 export default function TransactionsScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -45,6 +61,27 @@ export default function TransactionsScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  // Wide web: search always visible, type filter, details beside the list
+  const { twoColumns } = useWebLayout();
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [selectedId, setSelectedId] = useState<string>();
+  const shows = (type: Exclude<TypeFilter, 'all'>) =>
+    !twoColumns || typeFilter === 'all' || typeFilter === type;
+  const searchInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const accounts = useAccounts();
+  const accountFilter = useUIStore((s) => s.accountFilter);
+  const accountName = accounts.find((a) => a.id === accountFilter)?.name ?? t('accounts.all');
+
+  // "/" shortcut: open the search (once per request) and put the cursor in it
+  const searchRequest = useUIStore((s) => s.searchRequest);
+  const [handledSearch, setHandledSearch] = useState(0);
+  if (searchRequest !== handledSearch) {
+    setHandledSearch(searchRequest);
+    setSearchOpen(true);
+  }
+  useEffect(() => {
+    if (searchRequest) searchInput.current?.focus();
+  }, [searchRequest]);
 
   // Coming from a tap on a slice: open only that category (once per request)
   const [handledOpenAt, setHandledOpenAt] = useState(0);
@@ -78,7 +115,7 @@ export default function TransactionsScreen() {
   const balance = totals.balance;
   const balanceColor =
     balance < 0 ? theme.expense : balance > 0 ? theme.income : theme.textSecondary;
-  const searching = searchOpen && search.trim().length > 0;
+  const searching = (searchOpen || twoColumns) && search.trim().length > 0;
   const hasTransfers =
     useTransactionList({
       ...range,
@@ -118,76 +155,159 @@ export default function TransactionsScreen() {
       </View>
     );
 
-  return (
-    <Screen scrolls>
-      <View style={styles.header}>
-        <PeriodHeader />
-        <View style={styles.balanceRow}>
-          <Surface tint={balanceColor} style={styles.balance}>
-            <Text style={[styles.balanceLabel, { color: balanceColor }]}>{t('home.balance')}</Text>
-            <Text style={[styles.balanceAmount, { color: balanceColor }]}>{money(balance)}</Text>
-          </Surface>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('transactions.search')}
-            accessibilityState={{ expanded: searchOpen }}
-            onPress={() => {
-              setSearchOpen((o) => !o);
-              setSearch('');
-            }}>
-            <Surface interactive tint={searchOpen ? theme.primary : undefined} style={styles.round}>
-              <MaterialCommunityIcons
-                name={searchOpen ? 'close' : 'magnify'}
-                size={22}
-                color={searchOpen ? theme.primary : theme.text}
-              />
-            </Surface>
-          </Pressable>
-        </View>
-        {searchOpen && (
-          <Surface style={styles.search}>
-            <MaterialCommunityIcons name="magnify" size={20} color={theme.textSecondary} />
-            <TextInput
-              autoFocus
-              value={search}
-              onChangeText={setSearch}
-              placeholder={t('transactions.search')}
-              placeholderTextColor={theme.textSecondary}
-              style={[styles.searchInput, { color: theme.text }]}
-              returnKeyType="search"
-              clearButtonMode="while-editing"
+  const searchField = (
+    <Surface style={[styles.search, twoColumns && styles.flex]}>
+      <MaterialCommunityIcons name="magnify" size={20} color={theme.textSecondary} />
+      <TextInput
+        ref={searchInput}
+        autoFocus={!twoColumns}
+        value={search}
+        onChangeText={setSearch}
+        placeholder={t('transactions.search')}
+        placeholderTextColor={theme.textSecondary}
+        style={[styles.searchInput, { color: theme.text }]}
+        returnKeyType="search"
+        clearButtonMode="while-editing"
+      />
+      {twoColumns && !search && <Kbd>/</Kbd>}
+      {twoColumns && !!search && (
+        <Pressable
+          onPress={() => setSearch('')}
+          accessibilityRole="button"
+          accessibilityLabel={t('web.clearSearch')}
+          hitSlop={8}>
+          <MaterialCommunityIcons name="close" size={18} color={theme.textSecondary} />
+        </Pressable>
+      )}
+    </Surface>
+  );
+
+  const balancePill = (
+    <Surface tint={balanceColor} style={twoColumns ? styles.balanceInline : styles.balance}>
+      <Text style={[styles.balanceLabel, { color: balanceColor }]}>{t('home.balance')}</Text>
+      <Text style={[styles.balanceAmount, { color: balanceColor }]}>{money(balance)}</Text>
+    </Surface>
+  );
+
+  const header = twoColumns ? (
+    <View style={styles.header}>
+      <PeriodHeader inline />
+      <View style={styles.balanceRow}>
+        {searchField}
+        {balancePill}
+      </View>
+      <View style={styles.chips}>
+        {TYPE_FILTERS.map((f) => {
+          const on = typeFilter === f.value;
+          return (
+            <Pressable
+              key={f.value}
+              onPress={() => setTypeFilter(f.value)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              style={[
+                styles.chip,
+                { backgroundColor: on ? theme.backgroundSelected : theme.surface },
+              ]}>
+              <Text
+                variant="caption"
+                style={[styles.chipLabel, { color: on ? theme.text : theme.textSecondary }]}>
+                {t(f.label)}
+              </Text>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          onPress={() => router.push('/account/select')}
+          accessibilityRole="button"
+          accessibilityLabel={`${t('accounts.select')}: ${accountName}`}
+          style={[styles.chip, styles.chipRow, { backgroundColor: theme.surface }]}>
+          <MaterialCommunityIcons name="wallet-outline" size={14} color={theme.textSecondary} />
+          <Text variant="caption" style={styles.chipLabel}>
+            {accountName}
+          </Text>
+          <MaterialCommunityIcons name="chevron-down" size={14} color={theme.textSecondary} />
+        </Pressable>
+      </View>
+    </View>
+  ) : (
+    <View style={styles.header}>
+      <PeriodHeader />
+      <View style={styles.balanceRow}>
+        {balancePill}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('transactions.search')}
+          accessibilityState={{ expanded: searchOpen }}
+          onPress={() => {
+            setSearchOpen((o) => !o);
+            setSearch('');
+          }}>
+          <Surface interactive tint={searchOpen ? theme.primary : undefined} style={styles.round}>
+            <MaterialCommunityIcons
+              name={searchOpen ? 'close' : 'magnify'}
+              size={22}
+              color={searchOpen ? theme.primary : theme.text}
             />
           </Surface>
-        )}
+        </Pressable>
       </View>
+      {searchOpen && searchField}
+    </View>
+  );
 
-      {searching ? (
-        <SearchResults search={search.trim()} range={range} scope={scope} money={money} />
-      ) : (
-        <ScrollView
-          style={styles.list}
-          contentContainerStyle={{ paddingBottom: Spacing.four + tabBarSpace }}
-          scrollIndicatorInsets={{ bottom: tabBarSpace }}>
-          {section(t('home.expenses'), totals.expense, groups.expense)}
-          {section(t('home.income'), totals.income, groups.income)}
-          <TransfersSection range={range} scope={scope} money={money} />
-          {groups.expense.length === 0 && groups.income.length === 0 && !hasTransfers && (
-            <View style={styles.empty}>
-              <MaterialCommunityIcons
-                name="receipt-text-outline"
-                size={40}
-                color={theme.textSecondary}
-              />
-              <Text color="textSecondary">{t('transactions.empty')}</Text>
-            </View>
-          )}
-        </ScrollView>
+  const list = searching ? (
+    <SearchResults
+      search={search.trim()}
+      range={range}
+      scope={scope}
+      money={money}
+      type={twoColumns && typeFilter !== 'all' ? typeFilter : undefined}
+    />
+  ) : (
+    <ScrollView
+      style={styles.list}
+      contentContainerStyle={{ paddingBottom: Spacing.four + tabBarSpace }}
+      scrollIndicatorInsets={{ bottom: tabBarSpace }}>
+      {shows('expense') && section(t('home.expenses'), totals.expense, groups.expense)}
+      {shows('income') && section(t('home.income'), totals.income, groups.income)}
+      {shows('transfer') && <TransfersSection range={range} scope={scope} money={money} />}
+      {groups.expense.length === 0 && groups.income.length === 0 && !hasTransfers && (
+        <View style={styles.empty}>
+          <MaterialCommunityIcons
+            name="receipt-text-outline"
+            size={40}
+            color={theme.textSecondary}
+          />
+          <Text color="textSecondary">{t('transactions.empty')}</Text>
+        </View>
       )}
+    </ScrollView>
+  );
+
+  if (twoColumns) {
+    return (
+      <Screen scrolls>
+        {header}
+        <TransactionSelectionProvider value={{ selectedId, select: setSelectedId }}>
+          <View style={styles.columns}>
+            <View style={styles.listColumn}>{list}</View>
+            <View style={styles.detailColumn}>
+              <TransactionDetail id={selectedId} onClose={() => setSelectedId(undefined)} />
+            </View>
+          </View>
+        </TransactionSelectionProvider>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen scrolls>
+      {header}
+      {list}
     </Screen>
   );
 }
-
-type Row = ReturnType<typeof useTransactionList>[number];
 
 /** Transfers of the period (they don't count as expenses or income). */
 function TransfersSection({
@@ -202,6 +322,7 @@ function TransfersSection({
   const { t } = useTranslation();
   const theme = useTheme();
   const deleteTransaction = useDeleteTransaction();
+  const { open, selectedId } = useOpenTransaction();
   const rows = useTransactionList({
     ...range,
     type: 'transfer',
@@ -226,16 +347,14 @@ function TransfersSection({
           icon="swap-horizontal"
           color={theme.textSecondary}
           deleteLabel={t('common.delete')}
-          onPress={() => router.push({ pathname: '/transaction/[id]', params: { id: tx.id } })}
+          onPress={() => open(tx.id)}
           onDelete={() => deleteTransaction(tx)}
+          selected={selectedId === tx.id}
         />
       ))}
     </View>
   );
 }
-
-const signed = ({ transaction: tx }: Row) =>
-  tx.type === 'expense' ? -tx.amount : tx.type === 'income' ? tx.amount : 0;
 
 /** Search results: all matching transactions, grouped by day. */
 function SearchResults({
@@ -243,23 +362,25 @@ function SearchResults({
   range,
   scope,
   money,
+  type,
 }: {
   search: string;
   range: PeriodRange;
   scope: AccountScope;
   money: (minor: number) => string;
+  type?: 'expense' | 'income' | 'transfer';
 }) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const accounts = useAccounts();
   const tabBarSpace = useTabBarSpace();
-  const deleteTransaction = useDeleteTransaction();
   const rows = useTransactionList({
     ...range,
     ...scope,
     search,
+    type,
   });
-  const sections = useMemo(() => groupByDay(rows, (r) => r.transaction.date, signed), [rows]);
+  const sections = useMemo(() => groupByDay(rows, (r) => r.transaction.date, signedAmount), [rows]);
 
   const signedMoney = (minor: number) =>
     minor > 0 ? `+${money(minor)}` : minor < 0 ? `−${money(-minor)}` : money(0);
@@ -290,30 +411,9 @@ function SearchResults({
           </Text>
         </View>
       )}
-      renderItem={({ item }) => {
-        const tx = item.transaction;
-        const isTransfer = tx.type === 'transfer';
-        const accountText = isTransfer
-          ? `${item.account.name} → ${item.toAccount?.name ?? '—'}`
-          : accounts.length > 1
-            ? item.account.name
-            : undefined;
-        return (
-          <TransactionRow
-            title={isTransfer ? t('transactions.transfer') : (item.category?.name ?? '—')}
-            subtitle={[tx.note, accountText].filter(Boolean).join(' · ')}
-            amount={isTransfer ? money(tx.amount) : signedMoney(signed(item))}
-            kind={tx.type}
-            icon={isTransfer ? 'swap-horizontal' : (item.category?.icon ?? 'help')}
-            color={isTransfer ? theme.textSecondary : (item.category?.color ?? theme.textSecondary)}
-            group={isTransfer ? null : item.category?.spendingGroup}
-            deleteLabel={t('common.delete')}
-            onPress={() => router.push({ pathname: '/transaction/[id]', params: { id: tx.id } })}
-            onDelete={() => deleteTransaction(tx)}
-            recurringLabel={tx.recurringId ? t('recurring.partOf') : undefined}
-          />
-        );
-      }}
+      renderItem={({ item }) => (
+        <DetailedTransactionRow item={item} money={money} showAccount={accounts.length > 1} />
+      )}
       ListEmptyComponent={
         <View style={styles.empty}>
           <MaterialCommunityIcons name="magnify" size={40} color={theme.textSecondary} />
@@ -354,6 +454,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
   },
   searchInput: { flex: 1, paddingVertical: Spacing.two + 2, fontSize: 16 },
+  flex: { flex: 1 },
+  balanceInline: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: Spacing.two,
+    borderRadius: Radius,
+    paddingVertical: Spacing.two + 2,
+    paddingHorizontal: Spacing.four,
+  },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  chip: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.one + 2, borderRadius: 999 },
+  chipRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  chipLabel: { fontWeight: '600' },
+  columns: { flex: 1, flexDirection: 'row', gap: Spacing.three },
+  listColumn: { flex: 1.1 },
+  detailColumn: { flex: 1, paddingBottom: Spacing.three },
   list: { flex: 1, marginHorizontal: -Spacing.three },
   section: { marginTop: Spacing.two },
   sectionHeader: {

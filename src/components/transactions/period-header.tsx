@@ -15,7 +15,7 @@ const PERIOD_KINDS: Exclude<PeriodKind, 'custom'>[] = ['day', 'week', 'month', '
  * Period picker shared between screens: period type, arrows and
  * label (tap = sheet with a custom range).
  */
-export function PeriodHeader() {
+export function PeriodHeader({ inline = false }: { inline?: boolean }) {
   const { t } = useTranslation();
   const { period, label } = useSelectedPeriod();
   const setPeriodKind = useUIStore((s) => s.setPeriodKind);
@@ -23,24 +23,31 @@ export function PeriodHeader() {
   const canShift = period.kind !== 'all';
 
   return (
-    <View style={styles.header}>
-      <SegmentedControl
-        options={PERIOD_KINDS.map((k) => ({ value: k, label: t(`period.${k}`) }))}
-        value={period.kind}
-        onChange={setPeriodKind}
-      />
-      <PeriodSelector
-        label={label}
-        onPrevious={canShift ? () => shift(-1) : undefined}
-        onNext={canShift ? () => shift(1) : undefined}
-        onPressLabel={() => router.push('/period')}
-        previousLabel={t('period.previous')}
-        nextLabel={t('period.next')}
-      />
+    <View style={inline ? styles.inline : styles.header}>
+      <View style={inline && styles.half}>
+        <SegmentedControl
+          options={PERIOD_KINDS.map((k) => ({ value: k, label: t(`period.${k}`) }))}
+          value={period.kind}
+          onChange={setPeriodKind}
+        />
+      </View>
+      <View style={inline && styles.half}>
+        <PeriodSelector
+          label={label}
+          onPrevious={canShift ? () => shift(-1) : undefined}
+          onNext={canShift ? () => shift(1) : undefined}
+          onPressLabel={() => router.push('/period')}
+          previousLabel={t('period.previous')}
+          nextLabel={t('period.next')}
+        />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   header: { gap: Spacing.three },
+  // Wide web: type and arrows side by side
+  inline: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
+  half: { flex: 1 },
 });

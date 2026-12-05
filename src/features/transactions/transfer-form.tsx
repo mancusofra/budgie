@@ -10,6 +10,7 @@ import { DateChips } from '@/components/transactions/date-chips';
 import { Button } from '@/components/ui/button';
 import { AmountField } from '@/components/ui/amount-field';
 import { Keypad } from '@/components/ui/keypad';
+import { usePhysicalKeypad } from '@/features/web/keyboard';
 import { NoteField } from '@/components/ui/note-field';
 import { Surface } from '@/components/ui/surface';
 import { Text } from '@/components/ui/text';
@@ -89,6 +90,11 @@ export function TransferForm({ initial, onSubmit, onDelete }: Props) {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
   };
 
+  const onKey = (key: KeypadKey) => {
+    setError(undefined);
+    if (target === 'received' && to) setToExpr((e) => applyKey(e, key, to.currency));
+    else setExpr((e) => applyKey(e, key, currency));
+  };
   const save = async () => {
     if (!from || !to) return;
     if (from.id === to.id) return fail(t('transfer.sameAccount'));
@@ -110,6 +116,9 @@ export function TransferForm({ initial, onSubmit, onDelete }: Props) {
       fail(t('transaction.saveError'));
     }
   };
+
+  // Web: the amount can be typed on the computer keyboard, Enter saves
+  usePhysicalKeypad(onKey, () => save());
 
   const accountChips = (selected: Account | undefined, onSelect: (id: string) => void) => (
     <ScrollView
@@ -231,15 +240,7 @@ export function TransferForm({ initial, onSubmit, onDelete }: Props) {
         )}
         <NoteField value={note} onChangeText={setNote} placeholder={t('transaction.note')} />
         <DateChips value={date} onChange={setDate} color={color} />
-        <Keypad
-          onKey={(key: KeypadKey) => {
-            setError(undefined);
-            if (target === 'received' && to) setToExpr((e) => applyKey(e, key, to.currency));
-            else setExpr((e) => applyKey(e, key, currency));
-          }}
-          labels={keyLabels}
-          decimalSeparator={decimalSeparator}
-        />
+        <Keypad onKey={onKey} labels={keyLabels} decimalSeparator={decimalSeparator} />
         <Button title={t('common.save')} filled onPress={save} disabled={saving} />
       </View>
     </SafeAreaView>

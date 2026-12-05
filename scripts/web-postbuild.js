@@ -96,7 +96,11 @@ const bootstrap = `(function () {
 })();`;
 
 const tags = [
-  '<meta name="theme-color" content="#3E58C5"/>',
+  // Status bar and startup background follow the system theme until the app
+  // takes over (it then follows the theme chosen in Settings)
+  '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F7F8"/>',
+  '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0E0E10"/>',
+  '<style>html,body{background:#F7F7F8}@media (prefers-color-scheme: dark){html,body{background:#0E0E10}}</style>',
   '<meta name="description" content="Budgie: expense tracker, your data stays on your device."/>',
   `<link rel="manifest" href="${base}/manifest.webmanifest"/>`,
   `<link rel="apple-touch-icon" href="${base}/icons/apple-touch-icon.png"/>`,
